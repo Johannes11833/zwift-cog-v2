@@ -1,0 +1,21 @@
+services:
+  clickbridge:
+    build: .
+    container_name: clickbridge
+    restart: unless-stopped
+    # Host networking: mDNS multicast + MyWhoosh connecting to our TCP port.
+    network_mode: host
+    # BLE goes through the host's BlueZ daemon over D-Bus; no privileges needed
+    # beyond talking to the system bus (AppArmor's docker-default blocks that).
+    volumes:
+      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+    security_opt:
+      - apparmor:unconfined
+    environment:
+      LOG_LEVEL: INFO              # DEBUG prints every raw BLE frame
+      CLICK_SIDES: left,right      # which pucks to connect
+      RIGHT_SIDE_ONLY: "false"     # true: only the right puck; B becomes shift down
+      OBC_NAME: Zwift Click v2     # name shown in MyWhoosh
+      OBC_PORT: "36867"
+      # ADVERTISE_IP: 192.168.1.10 # LAN IP to announce (default: interface of the default route)
+      # BUTTON_MAP: "plus=01;minus=02;b=15"  # override button -> OpenBikeControl ids (hex)

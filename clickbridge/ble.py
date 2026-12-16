@@ -1,0 +1,192 @@
+"""BLE connection handling for Zwift Click v2 pucks (via BlueZ/D-Bus through bleak)."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import time
+from typing import Callable
+
+from bleak import BleakClient, BleakScanner
+from bleak.backends.characteristic import BleakGATTCharacteristic
+from bleak.backends.device import BLEDevice
+from bleak.exc import BleakError
+
+from . import zwift_protocol as zp
+
+log = logging.getLogger("ble")
+
+# (side, now_pressed, newly_pressed, newly_released)
+ButtonCallback = Callable[[zp.Side, frozenset[str], frozenset[str], frozenset[str]], None]
+
+
+class ClickPuck:
+    """One connected Click v2 puck. Created per connection attempt."""
+
+    def __init__(self, device: BLEDevice, side: zp.Side, on_buttons: ButtonCallback):
+        self.device = device
+        self.side = side
+        self.on_buttons = on_buttons
+        self.battery: int | None = None
+        self.handshake_ok = False
+        self.frames_received = 0
+        self.last_button_frame_at: float | None = None
+        self._pressed: frozenset[str] = frozenset()
+        self._disconnected = asyncio.Event()
+        self._handshake_event = asyncio.Event()
+        self._client: BleakClient | None = None
+
+    @property
+    def label(self) -> str:
+        return f"{self.side.value} puck {self.device.address}"
+
+    async def connect(self) -> None:
+        loop = asyncio.get_running_loop()
+        self._client = BleakClient(
+            self.device,
+            disconnected_callback=lambda _c: loop.call_soon_threadsafe(self._disconnected.set),
+            timeout=20,
+        )
+        log.info("%s: connecting...", self.label)
+        await self._client.connect()
+        try:
+            await self._setup()
+        except Exception:
+            await self.disconnect()
+            raise
+
+    async def _setup(self) -> None:
+        client = self._client
+        assert client is not None
+        service = next((s for uuid in zp.SERVICE_UUIDS if (s := client.services.get_service(uuid))), None)
+        if service is None:
+            found = ", ".join(s.uuid for s in client.services)
+            raise BleakError(f"Zwift service not found (firmware locked/too new?). Services: {found}")
+
+        chars = {c.uuid.lower(): c for c in service.characteristics}
+        missing = [u for u in (zp.ASYNC_CHAR_UUID, zp.SYNC_RX_CHAR_UUID, zp.SYNC_TX_CHAR_UUID) if u not in chars]
+        if missing:
+            raise BleakError(f"characteristics missing in {service.uuid}: {missing}")
+        log.debug("%s: using service %s", self.label, service.uuid)
+
+        await client.start_notify(chars[zp.ASYNC_CHAR_UUID], self._on_data)
+        await client.start_notify(chars[zp.SYNC_TX_CHAR_UUID], self._on_data)
+
+        rx = chars[zp.SYNC_RX_CHAR_UUID]
+        await client.write_gatt_char(rx, zp.HANDSHAKE_CLICK_V2, response="write-without-response" not in rx.properties)
+        try:
+            await asyncio.wait_for(self._handshake_event.wait(), timeout=5)
+            log.info("%s: connected, handshake accepted", self.label)
+        except asyncio.TimeoutError:
+            log.warning("%s: connected, but no RideOn answer to the handshake (will still listen)", self.label)
+
+    def _on_data(self, char: BleakGATTCharacteristic, data: bytearray) -> None:
+        self.frames_received += 1
+        log.debug("%s: rx %s %s", self.label, char.uuid[4:8], data.hex(" "))
+        try:
+            frame = zp.parse_frame(bytes(data))
+        except ValueError as e:
+            log.warning("%s: unparseable frame %s (%s)", self.label, data.hex(" "), e)
+            return
+
+        if isinstance(frame, zp.HandshakeFrame):
+            self.handshake_ok = True
+            self._handshake_event.set()
+        elif isinstance(frame, zp.ButtonFrame):
+            self.last_button_frame_at = time.monotonic()
+            self._update_pressed(frame.pressed(self.side))
+        elif isinstance(frame, zp.BatteryFrame):
+            if frame.percent != self.battery:
+                log.info("%s: battery %d%%", self.label, frame.percent)
+            self.battery = frame.percent
+
+    def _update_pressed(self, now: frozenset[str]) -> None:
+        # The puck repeats identical frames; only act on changes.
+        if now == self._pressed:
+            return
+        pressed, released = now - self._pressed, self._pressed - now
+        self._pressed = now
+        self.on_buttons(self.side, now, pressed, released)
+
+    async def wait_disconnected(self) -> None:
+        await self._disconnected.wait()
+        # Never leave a button "held" on the app side.
+        self._update_pressed(frozenset())
+
+    async def disconnect(self) -> None:
+        if self._client is not None:
+            try:
+                await self._client.disconnect()
+            except Exception as e:  # noqa: BLE001 - best effort
+                log.debug("%s: disconnect error: %s", self.label, e)
+        self._disconnected.set()
+
+
+class ClickManager:
+    """Scans for Click v2 pucks, keeps them connected and reconnects on loss."""
+
+    def __init__(self, on_buttons: ButtonCallback, sides: set[zp.Side], scan_seconds: float = 5.0):
+        self.on_buttons = on_buttons
+        self.sides = sides
+        self.scan_seconds = scan_seconds
+        self.pucks: dict[zp.Side, ClickPuck] = {}
+        self._seen_other_zwift: set[str] = set()
+
+    @property
+    def battery(self) -> int | None:
+        levels = [p.battery for p in self.pucks.values() if p.battery is not None]
+        return min(levels) if levels else None
+
+    async def run(self) -> None:
+        log.info("looking for Zwift Click v2 pucks: %s", ", ".join(sorted(s.value for s in self.sides)))
+        while True:
+            missing = self.sides - self.pucks.keys()
+            if not missing:
+                await asyncio.sleep(2)
+                continue
+            try:
+                found = await BleakScanner.discover(timeout=self.scan_seconds, return_adv=True)
+            except Exception as e:  # noqa: BLE001 - adapter off, D-Bus hiccup, ...
+                log.error("scan failed: %s (is Bluetooth powered on?)", e)
+                await asyncio.sleep(5)
+                continue
+
+            for device, adv in found.values():
+                side = zp.side_from_manufacturer_data(adv.manufacturer_data)
+                if side is None:
+                    self._note_other_zwift(device, adv.manufacturer_data)
+                    continue
+                if side not in missing:
+                    continue
+                puck = ClickPuck(device, side, self.on_buttons)
+                try:
+                    await puck.connect()  # connect one at a time; BlueZ dislikes parallel connects
+                except Exception as e:  # noqa: BLE001
+                    log.warning("%s: connect failed: %s", puck.label, e)
+                    continue
+                self.pucks[side] = puck
+                missing.discard(side)
+                asyncio.create_task(self._watch(puck))
+
+            if missing:
+                log.info(
+                    "still waiting for: %s (press a button on the puck to wake it up)",
+                    ", ".join(sorted(s.value for s in missing)),
+                )
+
+    async def _watch(self, puck: ClickPuck) -> None:
+        await puck.wait_disconnected()
+        log.warning("%s: disconnected after %d frames; will reconnect", puck.label, puck.frames_received)
+        if self.pucks.get(puck.side) is puck:
+            del self.pucks[puck.side]
+
+    def _note_other_zwift(self, device: BLEDevice, manufacturer_data: dict[int, bytes]) -> None:
+        payload = manufacturer_data.get(zp.ZWIFT_MANUFACTURER_ID)
+        if payload and device.address not in self._seen_other_zwift:
+            self._seen_other_zwift.add(device.address)
+            log.info("ignoring Zwift device %s (%s), type byte 0x%02x is not a Click v2",
+                     device.address, device.name, payload[0])
+
+    async def close(self) -> None:
+        for puck in list(self.pucks.values()):
+            await puck.disconnect()

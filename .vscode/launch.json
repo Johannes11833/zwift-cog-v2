@@ -1,0 +1,72 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "clickbridge",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "preLaunchTask": "docker: stop clickbridge",
+      "env": {
+        "LOG_LEVEL": "INFO",
+        "CLICK_SIDES": "left,right",
+        "RIGHT_SIDE_ONLY": "false",
+        "OBC_NAME": "Zwift Click v2"
+      }
+    },
+    {
+      "name": "clickbridge (debug log, raw BLE frames)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "preLaunchTask": "docker: stop clickbridge",
+      "env": {
+        "LOG_LEVEL": "DEBUG"
+      }
+    },
+    {
+      "name": "clickbridge (right side only)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "preLaunchTask": "docker: stop clickbridge",
+      "env": {
+        "RIGHT_SIDE_ONLY": "true"
+      }
+    },
+    {
+      "name": "OBC test client (fake MyWhoosh)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge.obc_client",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Unit tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "unittest",
+      "args": ["discover", "-v", "tests"],
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "clickbridge + test client",
+      "configurations": ["clickbridge", "OBC test client (fake MyWhoosh)"]
+    }
+  ]
+}
