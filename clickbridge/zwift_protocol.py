@@ -34,6 +34,9 @@ SERVICE_UUIDS = (
 ASYNC_CHAR_UUID = "00000002-19ca-4651-86e5-fa29dcdd09d1"  # notify: button/battery frames
 SYNC_RX_CHAR_UUID = "00000003-19ca-4651-86e5-fa29dcdd09d1"  # write: commands to the puck
 SYNC_TX_CHAR_UUID = "00000004-19ca-4651-86e5-fa29dcdd09d1"  # indicate: command responses
+# Standard BLE Battery Level (service 0x180F). The right puck reports its
+# battery only here; the left one also sends Zwift battery frames (0x19).
+BATTERY_LEVEL_CHAR_UUID = "00002a19-0000-1000-8000-00805f9b34fb"
 
 RIDE_ON = b"RideOn"
 # Handshake written to SYNC_RX. Click v2 answers with "RideOn" + 0x02 0x03 + payload.

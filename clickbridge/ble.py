@@ -71,6 +71,9 @@ class ClickPuck:
         self.locked: bool | None = None  # from the puck's lock-state message; None until reported
         self.resetting = False
         self.battery: int | None = None
+        # Prefer the standard Battery Level characteristic when present: the
+        # left puck's Zwift battery frames disagree with it (100% vs 90%).
+        self._standard_battery = False
         self.handshake_ok = False
         self.frames_received = 0
         self.closing = False
@@ -117,6 +120,8 @@ class ClickPuck:
         await client.start_notify(chars[zp.ASYNC_CHAR_UUID], self._on_data)
         await client.start_notify(chars[zp.SYNC_TX_CHAR_UUID], self._on_data)
 
+        await self._setup_standard_battery(client)
+
         self._rx = rx = chars[zp.SYNC_RX_CHAR_UUID]
         await client.write_gatt_char(rx, zp.HANDSHAKE_CLICK_V2, response="write-without-response" not in rx.properties)
         try:
@@ -124,6 +129,24 @@ class ClickPuck:
             log.info("%s: connected, handshake accepted", self.label)
         except asyncio.TimeoutError:
             log.warning("%s: connected, but no RideOn answer to the handshake (will still listen)", self.label)
+
+    async def _setup_standard_battery(self, client: BleakClient) -> None:
+        """Read and follow the standard Battery Level characteristic, if present."""
+        char = client.services.get_characteristic(zp.BATTERY_LEVEL_CHAR_UUID)
+        if char is None:
+            return
+        try:
+            self._set_battery((await client.read_gatt_char(char))[0])
+            self._standard_battery = True
+            if "notify" in char.properties:
+                await client.start_notify(char, lambda _c, data: data and self._set_battery(data[0]))
+        except Exception as e:  # noqa: BLE001 - battery is nice to have, never fatal
+            log.debug("%s: standard battery level unavailable: %s", self.label, e)
+
+    def _set_battery(self, percent: int) -> None:
+        if percent != self.battery:
+            log.info("%s: battery %d%%", self.label, percent)
+        self.battery = percent
 
     def _on_data(self, char: BleakGATTCharacteristic, data: bytearray) -> None:
         self.frames_received += 1
@@ -141,9 +164,8 @@ class ClickPuck:
             self.last_button_frame_at = time.monotonic()
             self._update_pressed(frame.pressed(self.side))
         elif isinstance(frame, zp.BatteryFrame):
-            if frame.percent != self.battery:
-                log.info("%s: battery %d%%", self.label, frame.percent)
-            self.battery = frame.percent
+            if not self._standard_battery:
+                self._set_battery(frame.percent)
         elif isinstance(frame, zp.LockStateFrame):
             if frame.locked != self.locked:
                 log.info("%s: firmware reports %s", self.label,
