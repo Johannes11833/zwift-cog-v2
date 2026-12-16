@@ -131,6 +131,7 @@ class ClickManager:
         self.scan_seconds = scan_seconds
         self.pucks: dict[zp.Side, ClickPuck] = {}
         self._seen_other_zwift: set[str] = set()
+        self._last_missing_logged: set[zp.Side] = set()
 
     @property
     def battery(self) -> int | None:
@@ -168,11 +169,15 @@ class ClickManager:
                 missing.discard(side)
                 asyncio.create_task(self._watch(puck))
 
-            if missing:
-                log.info(
-                    "still waiting for: %s (press a button on the puck to wake it up)",
-                    ", ".join(sorted(s.value for s in missing)),
-                )
+            # Pucks sleep when idle, so with 24/7 operation this is the normal
+            # state; only log when the set of missing pucks changes.
+            if missing != self._last_missing_logged:
+                self._last_missing_logged = set(missing)
+                if missing:
+                    log.info(
+                        "waiting for: %s (press a button on the puck to wake it up)",
+                        ", ".join(sorted(s.value for s in missing)),
+                    )
 
     async def _watch(self, puck: ClickPuck) -> None:
         await puck.wait_disconnected()

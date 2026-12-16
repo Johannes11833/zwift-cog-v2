@@ -3,6 +3,11 @@ services:
     build: .
     container_name: clickbridge
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
     # Host networking: mDNS multicast + MyWhoosh connecting to our TCP port.
     network_mode: host
     # BLE goes through the host's BlueZ daemon over D-Bus; no privileges needed
