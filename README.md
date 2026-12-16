@@ -17,21 +17,30 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
-Press a button on each puck to wake it. Unpair the Click from other apps first:
-a puck only accepts one connection at a time. In the log you should see:
+By default (`CONNECT_MODE=app`) the bridge only connects to the pucks while
+MyWhoosh is connected to it, like Zwift does during a ride. Between rides the
+pucks are left alone so they can sleep and save battery:
+
+1. In MyWhoosh, open the connection/pairing screen and pick the
+   **OpenBikeControl** controller called "Zwift Click v2". MyWhoosh must be on
+   the same LAN (same subnet, no client isolation).
+2. The log shows `app connected from ...`, then the bridge starts scanning.
+   Press a button on each puck to wake it.
+3. When MyWhoosh closes, the pucks are released after `APP_DISCONNECT_GRACE`
+   seconds (default 30).
+
+Unpair the Click from other apps first: a puck only accepts one connection at a
+time. In the log you should see:
 
 ```
+obc    app connected from 192.168.178.40:51234
 ble    right puck XX:XX:..: connected, handshake accepted
-bridge right plus      pressed  -> Shift Up (0x01)  [no app connected]
+bridge right plus      pressed  -> Shift Up (0x01)
 ```
 
-Then in MyWhoosh, open the connection/pairing screen and pick the
-**OpenBikeControl** controller called "Zwift Click v2". MyWhoosh must be on the
-same LAN (same subnet, no client isolation). After it connects, the log shows
-`app connected from ...` and `identified as 'mywhoosh' ...`.
-
-To test without MyWhoosh, run the stand-in client from another shell. It needs
-`pip install zeroconf`:
+To debug without MyWhoosh, either set `CONNECT_MODE=always` (pucks stay
+connected, presses are logged), or run the stand-in client, which counts as a
+connected app. The client needs `pip install zeroconf`:
 
 ```bash
 python -m clickbridge.obc_client      # discovers via mDNS, prints button events
@@ -42,6 +51,8 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 | Variable          | Default            | Meaning |
 |-------------------|--------------------|---------|
 | `LOG_LEVEL`       | `INFO`             | `DEBUG` logs every raw BLE frame |
+| `CONNECT_MODE`    | `app`              | `app`: connect pucks only while MyWhoosh is connected; `always`: keep them connected (debugging) |
+| `APP_DISCONNECT_GRACE` | `30`          | seconds to keep the pucks after the app disconnects |
 | `CLICK_SIDES`     | `left,right`       | which pucks to connect |
 | `RIGHT_SIDE_ONLY` | `false`            | connect only the right puck; **B** shifts down |
 | `OBC_NAME`        | `Zwift Click v2`   | name shown in MyWhoosh |

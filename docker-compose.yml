@@ -18,6 +18,9 @@ services:
       - apparmor:unconfined
     environment:
       LOG_LEVEL: INFO              # DEBUG prints every raw BLE frame
+      CONNECT_MODE: app            # app: hold the pucks only while MyWhoosh is connected (they sleep otherwise)
+                                   # always: keep them connected 24/7 (debugging without MyWhoosh)
+      APP_DISCONNECT_GRACE: "30"   # seconds to keep the pucks after the app disconnects
       CLICK_SIDES: left,right      # which pucks to connect
       RIGHT_SIDE_ONLY: "false"     # true: only the right puck; B becomes shift down
       OBC_NAME: Zwift Click v2     # name shown in MyWhoosh

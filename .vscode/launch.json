@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "clickbridge",
+      "name": "clickbridge (waits for MyWhoosh)",
       "type": "debugpy",
       "request": "launch",
       "module": "clickbridge",
@@ -12,13 +12,14 @@
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
         "LOG_LEVEL": "INFO",
+        "CONNECT_MODE": "app",
         "CLICK_SIDES": "left,right",
         "RIGHT_SIDE_ONLY": "false",
         "OBC_NAME": "Zwift Click v2"
       }
     },
     {
-      "name": "clickbridge (debug log, raw BLE frames)",
+      "name": "clickbridge (always connect, no MyWhoosh needed)",
       "type": "debugpy",
       "request": "launch",
       "module": "clickbridge",
@@ -27,7 +28,22 @@
       "console": "integratedTerminal",
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
-        "LOG_LEVEL": "DEBUG"
+        "LOG_LEVEL": "INFO",
+        "CONNECT_MODE": "always"
+      }
+    },
+    {
+      "name": "clickbridge (always connect, debug log, raw BLE frames)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "preLaunchTask": "docker: stop clickbridge",
+      "env": {
+        "LOG_LEVEL": "DEBUG",
+        "CONNECT_MODE": "always"
       }
     },
     {
@@ -66,7 +82,7 @@
   "compounds": [
     {
       "name": "clickbridge + test client",
-      "configurations": ["clickbridge", "OBC test client (fake MyWhoosh)"]
+      "configurations": ["clickbridge (waits for MyWhoosh)", "OBC test client (fake MyWhoosh)"]
     }
   ]
 }

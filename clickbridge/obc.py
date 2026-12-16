@@ -74,6 +74,8 @@ class ObcServer:
         self.port = port
         self.status = status
         self._clients: dict[asyncio.StreamWriter, str] = {}
+        # Set while at least one app (MyWhoosh, test client, ...) is connected.
+        self.app_connected = asyncio.Event()
         self._server: asyncio.Server | None = None
         self._zc: AsyncZeroconf | None = None
         self._info: ServiceInfo | None = None
@@ -146,6 +148,7 @@ class ObcServer:
         host, port = writer.get_extra_info("peername")[:2]
         peer = f"{host}:{port}"
         self._clients[writer] = peer
+        self.app_connected.set()
         log.info("app connected from %s", peer)
         battery, connected = self.status()
         writer.write(encode_device_status(battery, connected))
@@ -155,6 +158,8 @@ class ObcServer:
             pass
         finally:
             self._clients.pop(writer, None)
+            if not self._clients:
+                self.app_connected.clear()
             writer.close()
             log.info("app %s disconnected", peer)
 

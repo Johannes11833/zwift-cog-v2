@@ -66,6 +66,7 @@ class ClickPuck:
         self.battery: int | None = None
         self.handshake_ok = False
         self.frames_received = 0
+        self.closing = False
         self.last_button_frame_at: float | None = None
         self._pressed: frozenset[str] = frozenset()
         self._disconnected = asyncio.Event()
@@ -150,6 +151,7 @@ class ClickPuck:
         self._update_pressed(frozenset())
 
     async def disconnect(self) -> None:
+        self.closing = True  # we hung up on purpose; not a connection loss
         if self._client is not None:
             try:
                 await self._client.disconnect()
@@ -159,12 +161,29 @@ class ClickPuck:
 
 
 class ClickManager:
-    """Scans for Click v2 pucks, keeps them connected and reconnects on loss."""
+    """Scans for Click v2 pucks, keeps them connected and reconnects on loss.
 
-    def __init__(self, on_buttons: ButtonCallback, sides: set[zp.Side], scan_seconds: float = 5.0):
+    With a ``gate`` (an event set while a trainer app is connected), pucks are
+    only connected while the gate is set, and released ``release_delay``
+    seconds after it clears, so they can sleep like they do between Zwift
+    rides. Without a gate, pucks are kept connected all the time.
+    """
+
+    def __init__(
+        self,
+        on_buttons: ButtonCallback,
+        sides: set[zp.Side],
+        scan_seconds: float = 5.0,
+        gate: asyncio.Event | None = None,
+        release_delay: float = 30.0,
+        on_pucks_changed: Callable[[], None] = lambda: None,
+    ):
         self.on_buttons = on_buttons
         self.sides = sides
         self.scan_seconds = scan_seconds
+        self.gate = gate
+        self.release_delay = release_delay
+        self.on_pucks_changed = on_pucks_changed
         self.pucks: dict[zp.Side, ClickPuck] = {}
         self._seen_other_zwift: set[str] = set()
         self._last_missing_logged: set[zp.Side] = set()
@@ -175,57 +194,94 @@ class ClickManager:
         return min(levels) if levels else None
 
     async def run(self) -> None:
-        log.info("looking for Zwift Click v2 pucks: %s", ", ".join(sorted(s.value for s in self.sides)))
+        sides = ", ".join(sorted(s.value for s in self.sides))
+        if self.gate is None:
+            log.info("connect mode 'always': keeping Click v2 pucks connected (%s)", sides)
+        else:
+            log.info("connect mode 'app': connecting Click v2 pucks (%s) only while an app is connected", sides)
         while True:
+            if self.gate is not None and not self.gate.is_set():
+                await self._wait_for_app()
+                continue
             missing = self.sides - self.pucks.keys()
             if not missing:
-                await asyncio.sleep(2)
+                await asyncio.sleep(1)
                 continue
-            try:
-                owned = {p.device.address for p in self.pucks.values()}
-                if await disconnect_stale_clicks(missing, keep=owned):
-                    await asyncio.sleep(1)  # give the pucks a moment to start advertising again
-            except Exception as e:  # noqa: BLE001 - never let cleanup block scanning
-                log.debug("stale connection check failed: %s", e)
-            try:
-                found = await BleakScanner.discover(timeout=self.scan_seconds, return_adv=True)
-            except Exception as e:  # noqa: BLE001 - adapter off, D-Bus hiccup, ...
-                log.error("scan failed: %s (is Bluetooth powered on?)", e)
-                await asyncio.sleep(5)
+            await self._scan_and_connect(missing)
+
+    async def _wait_for_app(self) -> None:
+        """No app connected: release the pucks (after a grace period) and idle."""
+        assert self.gate is not None
+        if self.pucks:
+            # Grace period, so a brief app reconnect doesn't drop the pucks.
+            loop = asyncio.get_running_loop()
+            deadline = loop.time() + self.release_delay
+            while loop.time() < deadline and self.pucks:
+                if self.gate.is_set():
+                    return
+                await asyncio.sleep(0.5)
+            if self.pucks:
+                log.info("no app connected for %.0fs; disconnecting pucks so they can sleep", self.release_delay)
+                await self.close()
+            return
+        log.info("no app connected; waiting for MyWhoosh before connecting the pucks")
+        await self.gate.wait()
+        log.info("app connected; connecting pucks (press a button on each puck to wake it)")
+        self._last_missing_logged = set()
+
+    async def _scan_and_connect(self, missing: set[zp.Side]) -> None:
+        try:
+            owned = {p.device.address for p in self.pucks.values()}
+            if await disconnect_stale_clicks(missing, keep=owned):
+                await asyncio.sleep(1)  # give the pucks a moment to start advertising again
+        except Exception as e:  # noqa: BLE001 - never let cleanup block scanning
+            log.debug("stale connection check failed: %s", e)
+        try:
+            found = await BleakScanner.discover(timeout=self.scan_seconds, return_adv=True)
+        except Exception as e:  # noqa: BLE001 - adapter off, D-Bus hiccup, ...
+            log.error("scan failed: %s (is Bluetooth powered on?)", e)
+            await asyncio.sleep(5)
+            return
+
+        for device, adv in found.values():
+            if self.gate is not None and not self.gate.is_set():
+                return  # app went away during the scan
+            side = zp.side_from_manufacturer_data(adv.manufacturer_data)
+            if side is None:
+                self._note_other_zwift(device, adv.manufacturer_data)
                 continue
+            if side not in missing:
+                continue
+            puck = ClickPuck(device, side, self.on_buttons)
+            try:
+                await puck.connect()  # connect one at a time; BlueZ dislikes parallel connects
+            except Exception as e:  # noqa: BLE001
+                log.warning("%s: connect failed: %s", puck.label, e)
+                continue
+            self.pucks[side] = puck
+            missing.discard(side)
+            asyncio.create_task(self._watch(puck))
+            self.on_pucks_changed()
 
-            for device, adv in found.values():
-                side = zp.side_from_manufacturer_data(adv.manufacturer_data)
-                if side is None:
-                    self._note_other_zwift(device, adv.manufacturer_data)
-                    continue
-                if side not in missing:
-                    continue
-                puck = ClickPuck(device, side, self.on_buttons)
-                try:
-                    await puck.connect()  # connect one at a time; BlueZ dislikes parallel connects
-                except Exception as e:  # noqa: BLE001
-                    log.warning("%s: connect failed: %s", puck.label, e)
-                    continue
-                self.pucks[side] = puck
-                missing.discard(side)
-                asyncio.create_task(self._watch(puck))
-
-            # Pucks sleep when idle, so with 24/7 operation this is the normal
-            # state; only log when the set of missing pucks changes.
-            if missing != self._last_missing_logged:
-                self._last_missing_logged = set(missing)
-                if missing:
-                    log.info(
-                        "waiting for: %s (press a button on the puck to wake it up)",
-                        ", ".join(sorted(s.value for s in missing)),
-                    )
+        # Pucks sleep when idle, so with 24/7 operation this is the normal
+        # state; only log when the set of missing pucks changes.
+        if missing != self._last_missing_logged:
+            self._last_missing_logged = set(missing)
+            if missing:
+                log.info(
+                    "waiting for: %s (press a button on the puck to wake it up)",
+                    ", ".join(sorted(s.value for s in missing)),
+                )
 
     async def _watch(self, puck: ClickPuck) -> None:
         await puck.wait_disconnected()
-        log.warning("%s: disconnected after %d frames; will reconnect", puck.label, puck.frames_received)
+        if puck.closing:
+            log.info("%s: disconnected", puck.label)
+        else:
+            log.warning("%s: disconnected after %d frames; will reconnect", puck.label, puck.frames_received)
         if self.pucks.get(puck.side) is puck:
             del self.pucks[puck.side]
+            self.on_pucks_changed()
 
     def _note_other_zwift(self, device: BLEDevice, manufacturer_data: dict[int, bytes]) -> None:
         payload = manufacturer_data.get(zp.ZWIFT_MANUFACTURER_ID)
@@ -235,5 +291,8 @@ class ClickManager:
                      device.address, device.name, payload[0])
 
     async def close(self) -> None:
-        for puck in list(self.pucks.values()):
+        for side, puck in list(self.pucks.items()):
             await puck.disconnect()
+            if self.pucks.get(side) is puck:
+                del self.pucks[side]
+        self.on_pucks_changed()

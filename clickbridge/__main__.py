@@ -45,7 +45,18 @@ async def main() -> None:
             )
         server.send_buttons(states)
 
-    manager = ClickManager(on_buttons, sides)
+    # "app": only hold the pucks while MyWhoosh (or any OBC app) is connected,
+    # so they can sleep between rides. "always": keep them connected (debugging).
+    connect_mode = os.environ.get("CONNECT_MODE", "app").strip().lower()
+    if connect_mode not in ("app", "always"):
+        raise SystemExit(f"CONNECT_MODE must be 'app' or 'always', not '{connect_mode}'")
+    manager = ClickManager(
+        on_buttons,
+        sides,
+        gate=server.app_connected if connect_mode == "app" else None,
+        release_delay=float(os.environ.get("APP_DISCONNECT_GRACE", "30")),
+        on_pucks_changed=server.send_status,
+    )
     await server.start()
 
     stop = asyncio.Event()
