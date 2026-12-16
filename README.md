@@ -55,6 +55,7 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 | `APP_DISCONNECT_GRACE` | `30`          | seconds to keep the pucks after the app disconnects |
 | `CLICK_SIDES`     | `left,right`       | which pucks to connect |
 | `RIGHT_SIDE_ONLY` | `false`            | connect only the right puck; **B** shifts down |
+| `LEFT_PUCK_RESET` | `true`             | reboot the left puck whenever Zwift's lock kicks in (see below) |
 | `OBC_NAME`        | `Zwift Click v2`   | name shown in MyWhoosh |
 | `OBC_PORT`        | `36867`            | TCP port |
 | `ADVERTISE_IP`    | default-route IP   | LAN address announced over mDNS |
@@ -63,19 +64,34 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 Default mapping: `+` Shift Up, `−` Shift Down, ↑/↓ Up/Down, ←/→ Steer
 Left/Right, A Select, B Back, Y Menu, Z Camera View.
 
-## Known limitation: the left puck is locked by Zwift
+## The left puck's lock, and the restart workaround
 
-Zwift's Click v2 firmware locks the **left** puck (−, arrows): it stops
-reporting button presses about a minute after connecting unless the puck was
-"unlocked" by Zwift within roughly the last 24 hours. The right puck (+, A, B, Y,
-Z) is not locked. Workarounds:
+Zwift's Click v2 firmware locks the **left** puck (−, arrows). The right puck
+(+, A, B, Y, Z) is never locked. A locked puck stays connected and keeps
+reporting its battery, but suppresses button presses. Only Zwift can unlock it:
+the puck sends a cryptographic challenge that only Zwift's servers can answer.
 
-- Briefly connect the Click in the Zwift app (a free account is enough) about
-  once a day. After that, the left puck also works with this bridge.
-- Or set `RIGHT_SIDE_ONLY=true` and shift down with **B**.
+What we observed on our pucks:
 
-BikeControl's "restart the left puck every minute" workaround is closed source
-and not implemented here.
+- Right after it boots, the left puck reports buttons. About **50 seconds**
+  later it locks.
+- The puck announces its lock state in a vendor message
+  (`ff 05 00 ea 05 <len> <protobuf>`, field 2: `1` = locked, `0` = unlocked).
+- A **RESET** command (`0x18`) reboots it. It reconnects unlocked and works
+  again for the next ~50 seconds.
+
+So by default (`LEFT_PUCK_RESET=true`), the bridge reboots the left puck as soon
+as it reports "locked", but never in the middle of a press. Each restart leaves
+the left buttons unresponsive for about **4–6 seconds**, about once a minute;
+presses in that window are lost. The right puck is unaffected. In our tests:
+four restarts in four minutes, every left button working in between, no errors.
+
+Alternatives:
+
+- `RIGHT_SIDE_ONLY=true`: never use the left puck, and shift down with **B**.
+  No gaps.
+- Briefly connect the Click in the Zwift app (a free account is enough). This
+  reportedly unlocks it for about 24 hours.
 
 ## Layout
 

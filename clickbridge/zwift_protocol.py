@@ -159,12 +159,31 @@ class HandshakeFrame:
 
 
 @dataclass(frozen=True)
+class LockStateFrame:
+    """Left puck's lock state (Zwift's "unlock" mechanism).
+
+    Observed as  ff 05 00 ea 05 <len> <protobuf>  with field 1 = serial
+    (string) and field 2 = 1 while the puck is locked (button presses are
+    suppressed) or 0 while it reports buttons. A locked puck becomes usable
+    again for ~50 s after a RESET. Reverse engineered from our own captures;
+    not documented anywhere.
+    """
+
+    locked: bool
+    serial: str
+
+
+@dataclass(frozen=True)
 class OtherFrame:
     opcode: int
     payload: bytes
 
 
-Frame = ButtonFrame | BatteryFrame | HandshakeFrame | OtherFrame
+Frame = ButtonFrame | BatteryFrame | HandshakeFrame | LockStateFrame | OtherFrame
+
+LOCK_STATE_PREFIX = bytes([0xFF, 0x05, 0x00, 0xEA, 0x05])
+# Command written to SYNC_RX: reboot the puck (Zp opcode RESET, no payload).
+RESET_COMMAND = bytes([0x18])
 
 
 def parse_frame(data: bytes) -> Frame | None:
@@ -172,6 +191,18 @@ def parse_frame(data: bytes) -> Frame | None:
         return None
     if data.startswith(RIDE_ON):
         return HandshakeFrame(bytes(data[len(RIDE_ON) :]))
+    if data.startswith(LOCK_STATE_PREFIX) and len(data) > len(LOCK_STATE_PREFIX):
+        length = data[len(LOCK_STATE_PREFIX)]
+        body = bytes(data[len(LOCK_STATE_PREFIX) + 1 : len(LOCK_STATE_PREFIX) + 1 + length])
+        locked = serial = None
+        for field, wire_type, value in proto_fields(body):
+            if field == 1 and wire_type == 2:
+                serial = value.decode(errors="replace")
+            elif field == 2 and wire_type == 0:
+                locked = bool(value)
+        if locked is not None:
+            return LockStateFrame(locked, serial or "")
+        return OtherFrame(data[0], bytes(data[1:]))
     opcode, payload = data[0], bytes(data[1:])
     if opcode == OP_CONTROLLER_NOTIFICATION:
         # RideKeyPadStatus { uint32 ButtonMap = 1; repeated AnalogPaddle = 3; }

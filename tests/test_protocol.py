@@ -53,6 +53,19 @@ class ZwiftProtocolTest(unittest.TestCase):
         self.assertIsNone(zp.side_from_manufacturer_data({0x094A: b"\x09"}))
         self.assertIsNone(zp.side_from_manufacturer_data({0x004C: b"\x0a"}))
 
+    def test_lock_state_frames_captured_from_left_puck(self):
+        serial = "38 38 35 34 36 42 30 39 38 33 38 38"
+        locked = bytes.fromhex(f"ff 05 00 ea 05 18 0a 0c {serial} 10 01 18 0f 20 08 28 09 30 09")
+        unlocked = bytes.fromhex(f"ff 05 00 ea 05 18 0a 0c {serial} 10 00 18 0f 20 08 28 09 30 09")
+        locked_later = bytes.fromhex(f"ff 05 00 ea 05 19 0a 0c {serial} 10 01 18 84 07 20 08 28 09 30 09")
+        self.assertEqual(zp.parse_frame(locked), zp.LockStateFrame(True, "88546B098388"))
+        self.assertEqual(zp.parse_frame(unlocked), zp.LockStateFrame(False, "88546B098388"))
+        self.assertEqual(zp.parse_frame(locked_later), zp.LockStateFrame(True, "88546B098388"))
+        # The "fa" variant carries no lock flag; the unlock challenge isn't a lock state either.
+        other = bytes.fromhex(f"ff 05 00 fa 05 18 0a 0c {serial} 20 64 28 64 30 a7 16 38 be 15")
+        self.assertIsInstance(zp.parse_frame(other), zp.OtherFrame)
+        self.assertIsInstance(zp.parse_frame(bytes.fromhex("ff 03 00 0a 21 03 5d 9d")), zp.OtherFrame)
+
     def test_truncated_frame_raises(self):
         with self.assertRaises(ValueError):
             zp.parse_frame(bytes([0x23, 0x08, 0xFF]))

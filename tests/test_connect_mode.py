@@ -22,9 +22,12 @@ class ConnectModeTest(unittest.TestCase):
     def run_scenario(self, scenario):
         scans = []
 
-        async def discover(**_kwargs):
+        async def find_device_by_filter(match, timeout=None):
             scans.append(1)
-            return fake_scan_result()
+            for device, adv in fake_scan_result().values():
+                if match(device, adv):
+                    return device
+            return None
 
         async def connect(self_puck):
             pass
@@ -37,7 +40,7 @@ class ConnectModeTest(unittest.TestCase):
             return 0
 
         async def main():
-            with mock.patch.object(ble.BleakScanner, "discover", side_effect=discover), \
+            with mock.patch.object(ble.BleakScanner, "find_device_by_filter", side_effect=find_device_by_filter), \
                     mock.patch.object(ble.ClickPuck, "connect", connect), \
                     mock.patch.object(ble.ClickPuck, "disconnect", disconnect), \
                     mock.patch.object(ble, "disconnect_stale_clicks", no_stale):
@@ -90,6 +93,66 @@ class ConnectModeTest(unittest.TestCase):
             task.cancel()
 
         self.run_scenario(scenario)
+
+
+class LeftResetTest(unittest.TestCase):
+    """The left puck is rebooted when it reports 'locked'; the right one never."""
+
+    def make(self, side, manager):
+        device = SimpleNamespace(address="AA:00" if side is zp.Side.RIGHT else "BB:00", name="Zwift Click")
+        puck = ble.ClickPuck(device, side, lambda *a: None, on_lock=manager._on_lock)
+        puck.resets = 0
+
+        async def reset():
+            puck.resetting = True
+            puck.resets += 1
+
+        puck.reset = reset
+        manager.pucks[side] = puck
+        return puck
+
+    def lock_frame(self, locked):
+        return bytes.fromhex("ff 05 00 ea 05 05 0a 01 41 10 0" + ("1" if locked else "0"))
+
+    def test_left_puck_is_reset_on_lock_and_right_is_not(self):
+        async def run():
+            manager = ble.ClickManager(lambda *a: None, {zp.Side.LEFT, zp.Side.RIGHT})
+            left, right = self.make(zp.Side.LEFT, manager), self.make(zp.Side.RIGHT, manager)
+            left._on_data(SimpleNamespace(uuid="00000002"), bytearray(self.lock_frame(False)))
+            await asyncio.sleep(0.05)
+            self.assertEqual(left.resets, 0, "unlocked: no reset")
+            left._on_data(SimpleNamespace(uuid="00000002"), bytearray(self.lock_frame(True)))
+            right._on_data(SimpleNamespace(uuid="00000002"), bytearray(self.lock_frame(True)))
+            await asyncio.sleep(0.05)
+            self.assertEqual(left.resets, 1)
+            self.assertEqual(right.resets, 0)
+            self.assertIn(zp.Side.LEFT, manager._reset_started_at, "downtime is measured until reconnect")
+
+        asyncio.run(run())
+
+    def test_reset_waits_for_held_button(self):
+        async def run():
+            manager = ble.ClickManager(lambda *a: None, {zp.Side.LEFT})
+            left = self.make(zp.Side.LEFT, manager)
+            left._pressed = frozenset({"nav_left"})  # rider is holding steer
+            left._on_data(SimpleNamespace(uuid="00000002"), bytearray(self.lock_frame(True)))
+            await asyncio.sleep(0.25)
+            self.assertEqual(left.resets, 0, "must not reboot mid-press")
+            left._pressed = frozenset()
+            await asyncio.sleep(0.25)
+            self.assertEqual(left.resets, 1)
+
+        asyncio.run(run())
+
+    def test_reset_can_be_disabled(self):
+        async def run():
+            manager = ble.ClickManager(lambda *a: None, {zp.Side.LEFT}, left_reset=False)
+            left = self.make(zp.Side.LEFT, manager)
+            left._on_data(SimpleNamespace(uuid="00000002"), bytearray(self.lock_frame(True)))
+            await asyncio.sleep(0.05)
+            self.assertEqual(left.resets, 0)
+
+        asyncio.run(run())
 
 
 if __name__ == "__main__":

@@ -54,15 +54,22 @@ async def disconnect_stale_clicks(sides: set[zp.Side], keep: set[str]) -> int:
 
 # (side, now_pressed, newly_pressed, newly_released)
 ButtonCallback = Callable[[zp.Side, frozenset[str], frozenset[str], frozenset[str]], None]
+# (puck, locked)
+LockCallback = Callable[["ClickPuck", bool], None]
 
 
 class ClickPuck:
     """One connected Click v2 puck. Created per connection attempt."""
 
-    def __init__(self, device: BLEDevice, side: zp.Side, on_buttons: ButtonCallback):
+    def __init__(
+        self, device: BLEDevice, side: zp.Side, on_buttons: ButtonCallback, on_lock: LockCallback | None = None
+    ):
         self.device = device
         self.side = side
         self.on_buttons = on_buttons
+        self.on_lock = on_lock
+        self.locked: bool | None = None  # from the puck's lock-state message; None until reported
+        self.resetting = False
         self.battery: int | None = None
         self.handshake_ok = False
         self.frames_received = 0
@@ -72,6 +79,7 @@ class ClickPuck:
         self._disconnected = asyncio.Event()
         self._handshake_event = asyncio.Event()
         self._client: BleakClient | None = None
+        self._rx: BleakGATTCharacteristic | None = None
 
     @property
     def label(self) -> str:
@@ -82,7 +90,7 @@ class ClickPuck:
         self._client = BleakClient(
             self.device,
             disconnected_callback=lambda _c: loop.call_soon_threadsafe(self._disconnected.set),
-            timeout=20,
+            timeout=10,
         )
         log.info("%s: connecting...", self.label)
         await self._client.connect()
@@ -109,7 +117,7 @@ class ClickPuck:
         await client.start_notify(chars[zp.ASYNC_CHAR_UUID], self._on_data)
         await client.start_notify(chars[zp.SYNC_TX_CHAR_UUID], self._on_data)
 
-        rx = chars[zp.SYNC_RX_CHAR_UUID]
+        self._rx = rx = chars[zp.SYNC_RX_CHAR_UUID]
         await client.write_gatt_char(rx, zp.HANDSHAKE_CLICK_V2, response="write-without-response" not in rx.properties)
         try:
             await asyncio.wait_for(self._handshake_event.wait(), timeout=5)
@@ -136,6 +144,23 @@ class ClickPuck:
             if frame.percent != self.battery:
                 log.info("%s: battery %d%%", self.label, frame.percent)
             self.battery = frame.percent
+        elif isinstance(frame, zp.LockStateFrame):
+            if frame.locked != self.locked:
+                log.info("%s: firmware reports %s", self.label,
+                         "LOCKED (buttons suppressed)" if frame.locked else "unlocked (buttons active)")
+                self.locked = frame.locked
+                if self.on_lock:
+                    self.on_lock(self, frame.locked)
+
+    @property
+    def pressed(self) -> frozenset[str]:
+        return self._pressed
+
+    async def reset(self) -> None:
+        """Reboot the puck. It drops the link right away and advertises again ~1 s later."""
+        assert self._client is not None and self._rx is not None
+        self.resetting = True
+        await self._client.write_gatt_char(self._rx, zp.RESET_COMMAND, response=False)
 
     def _update_pressed(self, now: frozenset[str]) -> None:
         # The puck repeats identical frames; only act on changes.
@@ -177,8 +202,14 @@ class ClickManager:
         gate: asyncio.Event | None = None,
         release_delay: float = 30.0,
         on_pucks_changed: Callable[[], None] = lambda: None,
+        left_reset: bool = True,
+        min_reset_interval: float = 10.0,
     ):
         self.on_buttons = on_buttons
+        # Workaround for Zwift's lock on the left puck: reboot it whenever it
+        # reports "locked"; it then reports buttons again for ~50 s.
+        self.left_reset = left_reset
+        self.min_reset_interval = min_reset_interval
         self.sides = sides
         self.scan_seconds = scan_seconds
         self.gate = gate
@@ -187,6 +218,14 @@ class ClickManager:
         self.pucks: dict[zp.Side, ClickPuck] = {}
         self._seen_other_zwift: set[str] = set()
         self._last_missing_logged: set[zp.Side] = set()
+        self._last_reset_at: dict[zp.Side, float] = {}
+        self._reset_started_at: dict[zp.Side, float] = {}  # pending: reset sent, not reconnected yet
+        self._resets_without_unlock: dict[zp.Side, int] = {}
+        # After a reset, don't look for that puck until it has really rebooted:
+        # reconnecting too early hits the old link (slow connect, a stray
+        # "disconnected" event for the new link).
+        self.reconnect_delay = 1.5
+        self._hold_until: dict[zp.Side, float] = {}
 
     @property
     def battery(self) -> int | None:
@@ -203,9 +242,11 @@ class ClickManager:
             if self.gate is not None and not self.gate.is_set():
                 await self._wait_for_app()
                 continue
-            missing = self.sides - self.pucks.keys()
+            now = time.monotonic()
+            self._hold_until = {s: t for s, t in self._hold_until.items() if t > now}
+            missing = {s for s in self.sides - self.pucks.keys() if self._hold_until.get(s, 0) <= now}
             if not missing:
-                await asyncio.sleep(1)
+                await asyncio.sleep(0.25 if self._hold_until else 1)
                 continue
             await self._scan_and_connect(missing)
 
@@ -236,32 +277,39 @@ class ClickManager:
                 await asyncio.sleep(1)  # give the pucks a moment to start advertising again
         except Exception as e:  # noqa: BLE001 - never let cleanup block scanning
             log.debug("stale connection check failed: %s", e)
+        # Stop scanning as soon as a wanted puck shows up (after a reset it is
+        # back ~1 s later; a fixed-length scan would add seconds of downtime).
+        sides_seen: dict[str, zp.Side] = {}
+
+        def wanted(device: BLEDevice, adv) -> bool:  # noqa: ANN001
+            side = zp.side_from_manufacturer_data(adv.manufacturer_data)
+            if side is None:
+                self._note_other_zwift(device, adv.manufacturer_data)
+                return False
+            sides_seen[device.address] = side
+            return side in missing
+
         try:
-            found = await BleakScanner.discover(timeout=self.scan_seconds, return_adv=True)
+            device = await BleakScanner.find_device_by_filter(wanted, timeout=self.scan_seconds)
         except Exception as e:  # noqa: BLE001 - adapter off, D-Bus hiccup, ...
             log.error("scan failed: %s (is Bluetooth powered on?)", e)
             await asyncio.sleep(5)
             return
 
-        for device, adv in found.values():
-            if self.gate is not None and not self.gate.is_set():
-                return  # app went away during the scan
-            side = zp.side_from_manufacturer_data(adv.manufacturer_data)
-            if side is None:
-                self._note_other_zwift(device, adv.manufacturer_data)
-                continue
-            if side not in missing:
-                continue
-            puck = ClickPuck(device, side, self.on_buttons)
+        if device is not None and (self.gate is None or self.gate.is_set()):
+            side = sides_seen[device.address]
+            puck = ClickPuck(device, side, self.on_buttons, on_lock=self._on_lock)
             try:
-                await puck.connect()  # connect one at a time; BlueZ dislikes parallel connects
+                await puck.connect()
             except Exception as e:  # noqa: BLE001
                 log.warning("%s: connect failed: %s", puck.label, e)
-                continue
-            self.pucks[side] = puck
-            missing.discard(side)
-            asyncio.create_task(self._watch(puck))
-            self.on_pucks_changed()
+            else:
+                self.pucks[side] = puck
+                missing.discard(side)
+                asyncio.create_task(self._watch(puck))
+                self.on_pucks_changed()
+                if (started := self._reset_started_at.pop(side, None)) is not None:
+                    log.info("%s: back after restart (%.1fs without buttons)", puck.label, time.monotonic() - started)
 
         # Pucks sleep when idle, so with 24/7 operation this is the normal
         # state; only log when the set of missing pucks changes.
@@ -275,13 +323,52 @@ class ClickManager:
 
     async def _watch(self, puck: ClickPuck) -> None:
         await puck.wait_disconnected()
-        if puck.closing:
+        if puck.resetting:
+            log.debug("%s: rebooting", puck.label)
+        elif puck.closing:
             log.info("%s: disconnected", puck.label)
         else:
             log.warning("%s: disconnected after %d frames; will reconnect", puck.label, puck.frames_received)
         if self.pucks.get(puck.side) is puck:
             del self.pucks[puck.side]
             self.on_pucks_changed()
+
+    def _on_lock(self, puck: ClickPuck, locked: bool) -> None:
+        if not locked:
+            self._resets_without_unlock[puck.side] = 0
+            return
+        if self.left_reset and puck.side is zp.Side.LEFT and not puck.resetting:
+            asyncio.create_task(self._reset_puck(puck))
+        elif puck.side is zp.Side.LEFT:
+            log.warning("%s: locked; its buttons won't work (LEFT_PUCK_RESET is off)", puck.label)
+
+    async def _reset_puck(self, puck: ClickPuck) -> None:
+        side = puck.side
+        # Back off if resets stop helping (e.g. a firmware change), instead of
+        # rebooting the puck in a tight loop.
+        failures = self._resets_without_unlock.get(side, 0)
+        interval = self.min_reset_interval if failures < 3 else 60.0
+        if failures == 3:
+            log.warning("%s: restarts don't unlock it any more; retrying only once a minute", puck.label)
+        wait = self._last_reset_at.get(side, -1e9) + interval - time.monotonic()
+        if wait > 0:
+            await asyncio.sleep(wait)
+        # Don't cut off a press in progress (e.g. holding steer); give up waiting after 3 s.
+        for _ in range(30):
+            if not puck.pressed:
+                break
+            await asyncio.sleep(0.1)
+        if puck.closing or puck.resetting or self.pucks.get(side) is not puck:
+            return
+        log.info("%s: locked by firmware; restarting it to re-enable its buttons", puck.label)
+        self._last_reset_at[side] = self._reset_started_at[side] = time.monotonic()
+        self._hold_until[side] = time.monotonic() + self.reconnect_delay
+        self._resets_without_unlock[side] = failures + 1
+        try:
+            await puck.reset()
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s: restart command failed (%s); disconnecting instead", puck.label, e)
+            await puck.disconnect()
 
     def _note_other_zwift(self, device: BLEDevice, manufacturer_data: dict[int, bytes]) -> None:
         payload = manufacturer_data.get(zp.ZWIFT_MANUFACTURER_ID)

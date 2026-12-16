@@ -23,6 +23,7 @@ services:
       APP_DISCONNECT_GRACE: "30"   # seconds to keep the pucks after the app disconnects
       CLICK_SIDES: left,right      # which pucks to connect
       RIGHT_SIDE_ONLY: "false"     # true: only the right puck; B becomes shift down
+      LEFT_PUCK_RESET: "true"      # reboot the left puck when Zwift's lock kicks in (~4-6 s gap per minute)
       OBC_NAME: Zwift Click v2     # name shown in MyWhoosh
       OBC_PORT: "36867"
       # ADVERTISE_IP: 192.168.1.10 # LAN IP to announce (default: interface of the default route)

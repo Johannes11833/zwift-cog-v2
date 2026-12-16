@@ -56,6 +56,8 @@ async def main() -> None:
         gate=server.app_connected if connect_mode == "app" else None,
         release_delay=float(os.environ.get("APP_DISCONNECT_GRACE", "30")),
         on_pucks_changed=server.send_status,
+        # Reboot the left puck whenever Zwift's lock kicks in (~every 50 s).
+        left_reset=os.environ.get("LEFT_PUCK_RESET", "true").strip().lower() not in ("0", "false", "no", "off"),
     )
     await server.start()
 
