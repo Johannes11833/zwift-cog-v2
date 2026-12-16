@@ -60,6 +60,20 @@
       }
     },
     {
+      "name": "clickbridge (right side only, always connect)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal",
+      "preLaunchTask": "docker: stop clickbridge",
+      "env": {
+        "RIGHT_SIDE_ONLY": "true",
+        "CONNECT_MODE": "always"
+      }
+    },
+    {
       "name": "OBC test client (fake MyWhoosh)",
       "type": "debugpy",
       "request": "launch",
@@ -73,7 +87,11 @@
       "type": "debugpy",
       "request": "launch",
       "module": "unittest",
-      "args": ["discover", "-v", "tests"],
+      "args": [
+        "discover",
+        "-v",
+        "tests"
+      ],
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "console": "integratedTerminal"
@@ -82,7 +100,10 @@
   "compounds": [
     {
       "name": "clickbridge + test client",
-      "configurations": ["clickbridge (waits for MyWhoosh)", "OBC test client (fake MyWhoosh)"]
+      "configurations": [
+        "clickbridge (waits for MyWhoosh)",
+        "OBC test client (fake MyWhoosh)"
+      ]
     }
   ]
 }
