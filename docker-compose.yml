@@ -27,4 +27,4 @@ services:
       OBC_NAME: Zwift Click v2     # name shown in MyWhoosh
       OBC_PORT: "36867"
       # ADVERTISE_IP: 192.168.1.10 # LAN IP to announce (default: interface of the default route)
-      # BUTTON_MAP: "plus=01;minus=02;b=15"  # override button -> OpenBikeControl ids (hex)
+      # BUTTON_MAP: "plus=01;minus=02;z=40:03"  # override button -> OpenBikeControl ids (hex), optional :value sent on press

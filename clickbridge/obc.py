@@ -26,6 +26,7 @@ MSG_BUTTON_STATE = 0x01
 MSG_DEVICE_STATUS = 0x02
 MSG_HAPTIC = 0x03
 MSG_APP_INFO = 0x04
+MSG_KEEPALIVE = 0x00  # app -> us; undocumented, sent by MyWhoosh
 
 BUTTON_NAMES = {
     0x01: "Shift Up", 0x02: "Shift Down", 0x03: "Gear Set",
@@ -68,11 +69,13 @@ class ObcServer:
         advertise_ip: str,
         port: int = DEFAULT_PORT,
         status: Callable[[], tuple[int | None, bool]] = lambda: (None, True),
+        app_timeout: float = 30.0,
     ):
         self.name = name
         self.advertise_ip = advertise_ip
         self.port = port
         self.status = status
+        self.app_timeout = app_timeout
         self._clients: dict[asyncio.StreamWriter, str] = {}
         # Set while at least one app (MyWhoosh, test client, ...) is connected.
         self.app_connected = asyncio.Event()
@@ -147,6 +150,11 @@ class ObcServer:
     async def _handle_client(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         host, port = writer.get_extra_info("peername")[:2]
         peer = f"{host}:{port}"
+        # Messages have no length prefix; send each one immediately instead of
+        # letting Nagle's algorithm glue a press and its release together.
+        sock = writer.get_extra_info("socket")
+        if sock is not None:
+            sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._clients[writer] = peer
         self.app_connected.set()
         log.info("app connected from %s", peer)
@@ -164,9 +172,25 @@ class ObcServer:
             log.info("app %s disconnected", peer)
 
     async def _read_loop(self, reader: asyncio.StreamReader, peer: str) -> None:
+        # Apps that send keep-alives (MyWhoosh: every 8 s) are dropped once they
+        # go silent, so a tablet that sleeps or leaves the Wi-Fi without closing
+        # the connection is noticed in seconds, not after ~15 min of TCP retries.
+        # Apps that never sent one are not timed out.
+        timeout: float | None = None
         while True:
-            msg_type = (await reader.readexactly(1))[0]
-            if msg_type == MSG_APP_INFO:
+            try:
+                msg_type = (await asyncio.wait_for(reader.readexactly(1), timeout))[0]
+            except asyncio.TimeoutError:
+                log.warning("app %s silent for %.0fs; treating it as gone", peer, timeout)
+                return
+            if msg_type == MSG_KEEPALIVE:
+                # Not in the spec; MyWhoosh sends 0x00 + one byte every 8 s.
+                payload = await reader.readexactly(1)
+                if timeout is None:
+                    log.debug("app %s sends keep-alives (0x00 %s); will drop it after %.0fs of silence",
+                              peer, payload.hex(), self.app_timeout)
+                timeout = self.app_timeout
+            elif msg_type == MSG_APP_INFO:
                 _version = (await reader.readexactly(1))[0]
                 app_id = (await reader.readexactly((await reader.readexactly(1))[0])).decode(errors="replace")
                 app_ver = (await reader.readexactly((await reader.readexactly(1))[0])).decode(errors="replace")
@@ -180,4 +204,4 @@ class ObcServer:
             else:
                 # Unknown message length: we can't resync, so drop what's buffered.
                 junk = await reader.read(1024)
-                log.warning("app %s sent unknown message type 0x%02x (+%d bytes)", peer, msg_type, len(junk))
+                log.warning("app %s sent unknown message type 0x%02x: %s", peer, msg_type, junk.hex(" ") or "(no data)")

@@ -53,13 +53,14 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 | `LOG_LEVEL`       | `INFO`             | `DEBUG` logs every raw BLE frame |
 | `CONNECT_MODE`    | `app`              | `app`: connect pucks only while MyWhoosh is connected; `always`: keep them connected (debugging) |
 | `APP_DISCONNECT_GRACE` | `30`          | seconds to keep the pucks after the app disconnects |
+| `APP_TIMEOUT`     | `30`               | drop an app that sent keep-alives (MyWhoosh) after this many silent seconds |
 | `CLICK_SIDES`     | `left,right`       | which pucks to connect |
 | `RIGHT_SIDE_ONLY` | `false`            | connect only the right puck; **B** shifts down |
 | `LEFT_PUCK_RESET` | `true`             | reboot the left puck whenever Zwift's lock kicks in (see below) |
 | `OBC_NAME`        | `Zwift Click v2`   | name shown in MyWhoosh |
 | `OBC_PORT`        | `36867`            | TCP port |
 | `ADVERTISE_IP`    | default-route IP   | LAN address announced over mDNS |
-| `BUTTON_MAP`      | see `mapping.py`   | e.g. `plus=01;minus=02;z=40,20` (hex OpenBikeControl ids) |
+| `BUTTON_MAP`      | see `mapping.py`   | e.g. `plus=01;minus=02;z=40:03` (hex OpenBikeControl ids, optional `:value` sent on press, default 01) |
 
 Default mapping: `+` Shift Up, `−` Shift Down, ↑/↓ Up/Down, ←/→ Steer
 Left/Right, A Select, B Back, Y Menu, Z Camera View.

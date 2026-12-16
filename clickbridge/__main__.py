@@ -30,17 +30,19 @@ async def main() -> None:
         advertise_ip=os.environ.get("ADVERTISE_IP") or default_advertise_ip(),
         port=int(os.environ.get("OBC_PORT", "36867")),
         status=lambda: (manager.battery if manager else None, bool(manager and manager.pucks)),
+        app_timeout=float(os.environ.get("APP_TIMEOUT", "30")),
     )
 
     def on_buttons(side: zp.Side, now: frozenset[str], pressed: frozenset[str], released: frozenset[str]) -> None:
         states: list[tuple[int, int]] = []
         for button, state in [(b, 1) for b in sorted(pressed)] + [(b, 0) for b in sorted(released)]:
-            ids = mapping.get(button, [])
-            states += [(i, state) for i in ids]
+            actions = mapping.get(button, [])
+            states += [(i, value if state else 0x00) for i, value in actions]
             log.info(
                 "%-5s %-9s %-8s -> %s%s",
                 side.value, button, "pressed" if state else "released",
-                ", ".join(button_name(i) for i in ids) or "(unmapped)",
+                ", ".join(button_name(i) + (f" value 0x{v:02X}" if v != 0x01 and state else "") for i, v in actions)
+                or "(unmapped)",
                 "" if server.client_count else "  [no app connected]",
             )
         server.send_buttons(states)

@@ -80,11 +80,14 @@ class ObcTest(unittest.TestCase):
 
     def test_mapping_override(self):
         m = build_map("plus=01,30; z=")
-        self.assertEqual(m["plus"], [0x01, 0x30])
+        self.assertEqual(m["plus"], [(0x01, 0x01), (0x30, 0x01)])
         self.assertEqual(m["z"], [])
-        self.assertEqual(build_map(right_side_only=True)["b"], [0x02])
-        with self.assertRaises(ValueError):
-            build_map("nope=01")
+        self.assertEqual(m["a"], [(0x14, 0x01)], "untouched buttons keep their default")
+        self.assertEqual(build_map(right_side_only=True)["b"], [(0x02, 0x01)])
+        self.assertEqual(build_map("z=40:03")["z"], [(0x40, 0x03)])
+        for bad in ("nope=01", "z=40:00", "z=40:100", "z=xx"):
+            with self.assertRaises(ValueError, msg=bad):
+                build_map(bad)
 
     def test_tcp_roundtrip(self):
         async def run():
@@ -100,6 +103,29 @@ class ObcTest(unittest.TestCase):
             server.send_buttons([(0x01, 1)])
             self.assertEqual(await reader.readexactly(3), bytes([0x01, 0x01, 0x01]))
             writer.close()
+            server._server.close()
+
+        asyncio.run(run())
+
+    def test_keepalive_and_silent_app_timeout(self):
+        async def run():
+            server = ObcServer("test", "127.0.0.1", port=0, app_timeout=0.3)
+            server._server = await asyncio.start_server(server._handle_client, "127.0.0.1", 0)
+            port = server._server.sockets[0].getsockname()[1]
+
+            # Like MyWhoosh: keep-alives, then the device vanishes (no FIN).
+            r1, w1 = await asyncio.open_connection("127.0.0.1", port)
+            # App without keep-alives: must never be timed out.
+            r2, w2 = await asyncio.open_connection("127.0.0.1", port)
+            for _ in range(3):
+                w1.write(b"\x00\x01")
+                await asyncio.sleep(0.1)
+            self.assertEqual(server.client_count, 2, "keep-alives keep the app connected")
+            await asyncio.sleep(0.6)
+            self.assertEqual(server.client_count, 1, "silent app with keep-alives is dropped")
+            self.assertTrue(server.app_connected.is_set(), "other app still counts")
+            for w in (w1, w2):
+                w.close()
             server._server.close()
 
         asyncio.run(run())
