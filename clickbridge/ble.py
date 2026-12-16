@@ -11,10 +11,46 @@ from bleak import BleakClient, BleakScanner
 from bleak.backends.characteristic import BleakGATTCharacteristic
 from bleak.backends.device import BLEDevice
 from bleak.exc import BleakError
+from dbus_fast import BusType, Message, MessageType
+from dbus_fast.aio import MessageBus
 
 from . import zwift_protocol as zp
 
 log = logging.getLogger("ble")
+
+
+async def disconnect_stale_clicks(sides: set[zp.Side], keep: set[str]) -> int:
+    """Disconnect Click pucks that BlueZ still holds connected for nobody.
+
+    If a previous run was killed (debugger stop, SIGKILL, crash), BlueZ keeps the
+    link open. A connected puck stops advertising, so a scan never finds it
+    again until the link is dropped. Returns the number of pucks disconnected.
+    """
+    bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
+    try:
+        reply = await bus.call(Message(
+            destination="org.bluez", path="/",
+            interface="org.freedesktop.DBus.ObjectManager", member="GetManagedObjects",
+        ))
+        if reply.message_type == MessageType.ERROR:
+            raise BleakError(f"BlueZ GetManagedObjects failed: {reply.body}")
+        count = 0
+        for path, ifaces in reply.body[0].items():
+            dev = ifaces.get("org.bluez.Device1")
+            if not dev or not dev["Connected"].value or dev["Address"].value in keep:
+                continue
+            md = dev.get("ManufacturerData")
+            side = zp.side_from_manufacturer_data({k: bytes(v.value) for k, v in md.value.items()}) if md else None
+            if side not in sides:
+                continue
+            log.info("%s puck %s: dropping stale connection left over from a previous run",
+                     side.value, dev["Address"].value)
+            await bus.call(Message(destination="org.bluez", path=path,
+                                   interface="org.bluez.Device1", member="Disconnect"))
+            count += 1
+        return count
+    finally:
+        bus.disconnect()
 
 # (side, now_pressed, newly_pressed, newly_released)
 ButtonCallback = Callable[[zp.Side, frozenset[str], frozenset[str], frozenset[str]], None]
@@ -145,6 +181,12 @@ class ClickManager:
             if not missing:
                 await asyncio.sleep(2)
                 continue
+            try:
+                owned = {p.device.address for p in self.pucks.values()}
+                if await disconnect_stale_clicks(missing, keep=owned):
+                    await asyncio.sleep(1)  # give the pucks a moment to start advertising again
+            except Exception as e:  # noqa: BLE001 - never let cleanup block scanning
+                log.debug("stale connection check failed: %s", e)
             try:
                 found = await BleakScanner.discover(timeout=self.scan_seconds, return_adv=True)
             except Exception as e:  # noqa: BLE001 - adapter off, D-Bus hiccup, ...
