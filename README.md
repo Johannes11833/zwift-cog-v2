@@ -69,6 +69,8 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 | `CLICK_SIDES`     | `left,right`       | which pucks to connect |
 | `RIGHT_SIDE_ONLY` | `false`            | connect only the right puck; **B** shifts down |
 | `LEFT_PUCK_RESET` | `true`             | reboot the left puck whenever Zwift's lock kicks in (see below) |
+| `ZWIFT_TOKEN_FILE` | `zwift-token.json` (Docker: `/data/…`) | Zwift sign-in that unlocks the left puck instead (see below) |
+| `RIGHT_IDLE_RESET` | `50`             | right puck alone: restart it after this many idle seconds, before it sleeps (`0`: off) |
 | `OBC_NAME`        | `Zwift Click v2`   | name shown in MyWhoosh |
 | `OBC_PORT`        | `36867`            | TCP port |
 | `ADVERTISE_IP`    | default-route IP   | LAN address announced over mDNS |
@@ -77,34 +79,56 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 Default mapping: `+` Shift Up, `−` Shift Down, ↑/↓ Up/Down, ←/→ Steer
 Left/Right, A Select, B Back, Y Menu, Z Camera View.
 
-## The left puck's lock, and the restart workaround
+## The left puck's lock
 
-Zwift's Click v2 firmware locks the **left** puck (−, arrows). The right puck
-(+, A, B, Y, Z) is never locked. A locked puck stays connected and keeps
-reporting its battery, but suppresses button presses. Only Zwift can unlock it:
-the puck sends a cryptographic challenge that only Zwift's servers can answer.
+Zwift's Click v2 firmware locks the **left** puck (−, arrows); the right puck
+(+, A, B, Y, Z) is never locked. A locked puck stays connected but suppresses
+button presses. Right after booting it works, and about **50 seconds** later it
+locks, unless it was unlocked by Zwift. The puck announces its state in a
+vendor message (`ff 05 00 ea 05 <len> <protobuf>`, field 2: `1` = locked).
 
-What we observed on our pucks:
+The bridge handles this in one of two ways.
 
-- Right after it boots, the left puck reports buttons. About **50 seconds**
-  later it locks.
-- The puck announces its lock state in a vendor message
-  (`ff 05 00 ea 05 <len> <protobuf>`, field 2: `1` = locked, `0` = unlocked).
-- A **RESET** command (`0x18`) reboots it. It reconnects unlocked and works
-  again for the next ~50 seconds.
+### With a Zwift sign-in: unlock it (recommended)
 
-So by default (`LEFT_PUCK_RESET=true`), the bridge reboots the left puck as soon
-as it reports "locked", but never in the middle of a press. Each restart leaves
-the left buttons unresponsive for about **4–6 seconds**, about once a minute;
-presses in that window are lost. The right puck is unaffected. In our tests:
-four restarts in four minutes, every left button working in between, no errors.
+When the left puck connects, it sends a challenge (`ff 03 00 <payload>`). The
+Zwift game forwards it to Zwift's unlock service and writes the signed answer
+back (`ff 04 00 <reply>`); the bridge does the same with your Zwift account. Sign
+in once (a free account is enough):
 
-Alternatives:
+```bash
+docker compose run --rm clickbridge python -m clickbridge.zwift_login   # Docker
+python -m clickbridge.zwift_login                                       # local
+```
 
-- `RIGHT_SIDE_ONLY=true`: never use the left puck, and shift down with **B**.
-  No gaps.
-- Briefly connect the Click in the Zwift app (a free account is enough). This
-  reportedly unlocks it for about 24 hours.
+It asks for your Zwift email and password, sends them to Zwift once, and stores
+only a session token in `data/zwift-token.json` (`ZWIFT_TOKEN_FILE`). Treat
+that file like a password. `--logout` deletes it. Then restart the bridge.
+
+This uses Zwift's unofficial API, the way the Zwift game does (approach
+documented by [zwiftboard](https://github.com/thomaschampagne/zwiftboard)). It
+may break if Zwift changes it, and using it may not be covered by Zwift's terms.
+If the unlock fails (no internet, sign-in expired), the bridge falls back to the
+restart below and logs a warning.
+
+A side effect: with both pucks connected and unlocked, their LEDs turn off
+after a while, as they do with Zwift, which saves battery. Without the unlock
+they stay solid blue the whole time.
+
+### Without a sign-in: restart it
+
+By default (`LEFT_PUCK_RESET=true`), the bridge reboots the left puck
+(`RESET`, `0x18`) as soon as it reports "locked", never in the middle of a
+press. It comes back unlocked for the next ~50 seconds. Each restart leaves the
+left buttons unresponsive for about **4–6 seconds**, about once a minute.
+
+### The right puck on its own
+
+A right puck without its left partner falls asleep about **65 seconds** after
+its last button press (and its LED keeps blinking). Nothing we can send keeps
+it awake, so with `RIGHT_SIDE_ONLY=true`, or while the left puck is away, the
+bridge restarts it after `RIGHT_IDLE_RESET` (50) idle seconds instead. While the
+left puck is connected, the right one stays awake on its own.
 
 ## Layout
 
@@ -112,8 +136,11 @@ Alternatives:
 - `clickbridge/ble.py`: scanning, connecting and reconnecting via bleak/BlueZ
 - `clickbridge/obc.py`: OpenBikeControl TCP server and mDNS advertisement
 - `clickbridge/mapping.py`: button → action mapping
+- `clickbridge/zwift_unlock.py`, `zwift_login.py`: Zwift sign-in and the left puck's unlock
 - `tests/`: run with `python -m unittest discover tests`
 
 Protocol knowledge comes from the public parts of
 [BikeControl](https://github.com/jonasbark/swiftcontrol) and
-[zwiftplay](https://github.com/ajchellew/zwiftplay).
+[zwiftplay](https://github.com/ajchellew/zwiftplay); the unlock and the right puck's
+idle behaviour from [zwiftboard](https://github.com/thomaschampagne/zwiftboard) and
+[swift-click](https://github.com/benoitzelsmann/swift-click).

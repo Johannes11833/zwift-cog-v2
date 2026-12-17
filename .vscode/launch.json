@@ -74,6 +74,15 @@
       }
     },
     {
+      "name": "Zwift sign-in (unlocks the left puck)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "clickbridge.zwift_login",
+      "cwd": "${workspaceFolder}",
+      "python": "${workspaceFolder}/.venv/bin/python",
+      "console": "integratedTerminal"
+    },
+    {
       "name": "OBC test client (fake MyWhoosh)",
       "type": "debugpy",
       "request": "launch",

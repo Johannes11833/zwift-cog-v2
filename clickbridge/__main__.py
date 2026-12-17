@@ -11,6 +11,7 @@ from . import zwift_protocol as zp
 from .ble import ClickManager
 from .mapping import build_map
 from .obc import ObcServer, button_name, default_advertise_ip
+from .zwift_unlock import ZwiftUnlock, token_file_from_env
 
 log = logging.getLogger("bridge")
 
@@ -52,6 +53,16 @@ async def main() -> None:
     connect_mode = os.environ.get("CONNECT_MODE", "app").strip().lower()
     if connect_mode not in ("app", "always"):
         raise SystemExit(f"CONNECT_MODE must be 'app' or 'always', not '{connect_mode}'")
+    # Unlock the left puck through Zwift if signed in (python -m clickbridge.zwift_login).
+    unlock: ZwiftUnlock | None = None
+    if zp.Side.LEFT in sides:
+        candidate = ZwiftUnlock(token_file_from_env())
+        if candidate.load():
+            unlock = candidate
+            log.info("Zwift sign-in found (%s): the left puck is unlocked via Zwift", candidate.token_file)
+        else:
+            log.info("no Zwift sign-in (%s): the left puck is kept working by restarting it; "
+                     "run `python -m clickbridge.zwift_login` to unlock it instead", candidate.token_file)
     manager = ClickManager(
         on_buttons,
         sides,
@@ -60,6 +71,9 @@ async def main() -> None:
         on_pucks_changed=server.send_status,
         # Reboot the left puck whenever Zwift's lock kicks in (~every 50 s).
         left_reset=os.environ.get("LEFT_PUCK_RESET", "true").strip().lower() not in ("0", "false", "no", "off"),
+        unlock=unlock,
+        # A right puck without its left partner sleeps ~65 s after its last button.
+        right_idle_reset=float(os.environ.get("RIGHT_IDLE_RESET", "50")),
     )
     await server.start()
 

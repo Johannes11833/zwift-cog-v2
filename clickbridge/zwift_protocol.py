@@ -177,16 +177,30 @@ class LockStateFrame:
 
 
 @dataclass(frozen=True)
+class ChallengeFrame:
+    """The left puck's unlock challenge:  ff 03 00 <payload>.
+
+    Zwift's d-lock service signs the payload (with the rider's Zwift sign-in);
+    the puck accepts the answer as  ff 04 00 <reply>  and keeps reporting
+    buttons. See zwift_unlock.py.
+    """
+
+    payload: bytes
+
+
+@dataclass(frozen=True)
 class OtherFrame:
     opcode: int
     payload: bytes
 
 
-Frame = ButtonFrame | BatteryFrame | HandshakeFrame | LockStateFrame | OtherFrame
+Frame = ButtonFrame | BatteryFrame | HandshakeFrame | LockStateFrame | ChallengeFrame | OtherFrame
 
 LOCK_STATE_PREFIX = bytes([0xFF, 0x05, 0x00, 0xEA, 0x05])
 # Command written to SYNC_RX: reboot the puck (Zp opcode RESET, no payload).
 RESET_COMMAND = bytes([0x18])
+UNLOCK_CHALLENGE_PREFIX = bytes([0xFF, 0x03, 0x00])
+UNLOCK_REPLY_PREFIX = bytes([0xFF, 0x04, 0x00])
 
 
 def parse_frame(data: bytes) -> Frame | None:
@@ -206,6 +220,8 @@ def parse_frame(data: bytes) -> Frame | None:
         if locked is not None:
             return LockStateFrame(locked, serial or "")
         return OtherFrame(data[0], bytes(data[1:]))
+    if data.startswith(UNLOCK_CHALLENGE_PREFIX) and len(data) > len(UNLOCK_CHALLENGE_PREFIX):
+        return ChallengeFrame(bytes(data[len(UNLOCK_CHALLENGE_PREFIX) :]))
     opcode, payload = data[0], bytes(data[1:])
     if opcode == OP_CONTROLLER_NOTIFICATION:
         # RideKeyPadStatus { uint32 ButtonMap = 1; repeated AnalogPaddle = 3; }

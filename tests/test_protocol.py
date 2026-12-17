@@ -64,7 +64,9 @@ class ZwiftProtocolTest(unittest.TestCase):
         # The "fa" variant carries no lock flag; the unlock challenge isn't a lock state either.
         other = bytes.fromhex(f"ff 05 00 fa 05 18 0a 0c {serial} 20 64 28 64 30 a7 16 38 be 15")
         self.assertIsInstance(zp.parse_frame(other), zp.OtherFrame)
-        self.assertIsInstance(zp.parse_frame(bytes.fromhex("ff 03 00 0a 21 03 5d 9d")), zp.OtherFrame)
+        # The unlock challenge is its own frame type; its payload is what Zwift signs.
+        self.assertEqual(zp.parse_frame(bytes.fromhex("ff 03 00 0a 21 03 5d 9d")),
+                         zp.ChallengeFrame(bytes.fromhex("0a 21 03 5d 9d")))
 
     def test_truncated_frame_raises(self):
         with self.assertRaises(ValueError):

@@ -15,6 +15,7 @@ from dbus_fast import BusType, Message, MessageType
 from dbus_fast.aio import MessageBus
 
 from . import zwift_protocol as zp
+from .zwift_unlock import SignInRejected, UnlockError, ZwiftUnlock
 
 log = logging.getLogger("ble")
 
@@ -56,18 +57,27 @@ async def disconnect_stale_clicks(sides: set[zp.Side], keep: set[str]) -> int:
 ButtonCallback = Callable[[zp.Side, frozenset[str], frozenset[str], frozenset[str]], None]
 # (puck, locked)
 LockCallback = Callable[["ClickPuck", bool], None]
+# (puck, challenge payload)
+ChallengeCallback = Callable[["ClickPuck", bytes], None]
 
 
 class ClickPuck:
     """One connected Click v2 puck. Created per connection attempt."""
 
     def __init__(
-        self, device: BLEDevice, side: zp.Side, on_buttons: ButtonCallback, on_lock: LockCallback | None = None
+        self,
+        device: BLEDevice,
+        side: zp.Side,
+        on_buttons: ButtonCallback,
+        on_lock: LockCallback | None = None,
+        on_challenge: ChallengeCallback | None = None,
     ):
         self.device = device
         self.side = side
         self.on_buttons = on_buttons
         self.on_lock = on_lock
+        self.on_challenge = on_challenge
+        self.connected_at = time.monotonic()
         self.locked: bool | None = None  # from the puck's lock-state message; None until reported
         self.resetting = False
         self.battery: int | None = None
@@ -126,6 +136,7 @@ class ClickPuck:
         await client.write_gatt_char(rx, zp.HANDSHAKE_CLICK_V2, response="write-without-response" not in rx.properties)
         try:
             await asyncio.wait_for(self._handshake_event.wait(), timeout=5)
+            self.connected_at = time.monotonic()
             log.info("%s: connected, handshake accepted", self.label)
         except asyncio.TimeoutError:
             log.warning("%s: connected, but no RideOn answer to the handshake (will still listen)", self.label)
@@ -166,6 +177,9 @@ class ClickPuck:
         elif isinstance(frame, zp.BatteryFrame):
             if not self._standard_battery:
                 self._set_battery(frame.percent)
+        elif isinstance(frame, zp.ChallengeFrame):
+            if self.on_challenge:
+                self.on_challenge(self, frame.payload)
         elif isinstance(frame, zp.LockStateFrame):
             if frame.locked != self.locked:
                 log.info("%s: firmware reports %s", self.label,
@@ -178,11 +192,19 @@ class ClickPuck:
     def pressed(self) -> frozenset[str]:
         return self._pressed
 
+    @property
+    def idle_since(self) -> float:
+        """When the puck last showed button activity (or connected)."""
+        return max(self.connected_at, self.last_button_frame_at or 0.0)
+
+    async def write(self, data: bytes) -> None:
+        assert self._client is not None and self._rx is not None
+        await self._client.write_gatt_char(self._rx, data, response=False)
+
     async def reset(self) -> None:
         """Reboot the puck. It drops the link right away and advertises again ~1 s later."""
-        assert self._client is not None and self._rx is not None
         self.resetting = True
-        await self._client.write_gatt_char(self._rx, zp.RESET_COMMAND, response=False)
+        await self.write(zp.RESET_COMMAND)
 
     def _update_pressed(self, now: frozenset[str]) -> None:
         # The puck repeats identical frames; only act on changes.
@@ -226,6 +248,8 @@ class ClickManager:
         on_pucks_changed: Callable[[], None] = lambda: None,
         left_reset: bool = True,
         min_reset_interval: float = 10.0,
+        unlock: ZwiftUnlock | None = None,
+        right_idle_reset: float = 50.0,
     ):
         self.on_buttons = on_buttons
         # Workaround for Zwift's lock on the left puck: reboot it whenever it
@@ -248,6 +272,14 @@ class ClickManager:
         # "disconnected" event for the new link).
         self.reconnect_delay = 1.5
         self._hold_until: dict[zp.Side, float] = {}
+        # Answer the left puck's unlock challenge via Zwift (None: not signed in).
+        self.unlock = unlock
+        self._solves: dict[zp.Side, asyncio.Task] = {}
+        # A right puck without its left partner falls asleep ~65 s after its last
+        # button; restart it after this many idle seconds instead (0: off). With
+        # the left puck connected it stays awake, so that case is left alone.
+        self.right_idle_reset = right_idle_reset
+        self._left_seen_at = 0.0
 
     @property
     def battery(self) -> int | None:
@@ -320,7 +352,7 @@ class ClickManager:
 
         if device is not None and (self.gate is None or self.gate.is_set()):
             side = sides_seen[device.address]
-            puck = ClickPuck(device, side, self.on_buttons, on_lock=self._on_lock)
+            puck = ClickPuck(device, side, self.on_buttons, on_lock=self._on_lock, on_challenge=self._on_challenge)
             try:
                 await puck.connect()
             except Exception as e:  # noqa: BLE001
@@ -329,6 +361,8 @@ class ClickManager:
                 self.pucks[side] = puck
                 missing.discard(side)
                 asyncio.create_task(self._watch(puck))
+                if side is zp.Side.RIGHT and self.right_idle_reset > 0:
+                    asyncio.create_task(self._watch_idle(puck))
                 self.on_pucks_changed()
                 if (started := self._reset_started_at.pop(side, None)) is not None:
                     log.info("%s: back after restart (%.1fs without buttons)", puck.label, time.monotonic() - started)
@@ -365,6 +399,7 @@ class ClickManager:
             log.warning("%s: locked; its buttons won't work (LEFT_PUCK_RESET is off)", puck.label)
 
     async def _reset_puck(self, puck: ClickPuck) -> None:
+        """Restart the left puck after it reported 'locked'."""
         side = puck.side
         # Back off if resets stop helping (e.g. a firmware change), instead of
         # rebooting the puck in a tight loop.
@@ -375,22 +410,73 @@ class ClickManager:
         wait = self._last_reset_at.get(side, -1e9) + interval - time.monotonic()
         if wait > 0:
             await asyncio.sleep(wait)
+        if await self._restart(puck, "locked by firmware; restarting it to re-enable its buttons"):
+            self._resets_without_unlock[side] = failures + 1
+
+    async def _restart(self, puck: ClickPuck, why: str) -> bool:
+        """Reboot a puck (it reconnects a few seconds later). Returns False if skipped."""
+        side = puck.side
         # Don't cut off a press in progress (e.g. holding steer); give up waiting after 3 s.
         for _ in range(30):
             if not puck.pressed:
                 break
             await asyncio.sleep(0.1)
         if puck.closing or puck.resetting or self.pucks.get(side) is not puck:
-            return
-        log.info("%s: locked by firmware; restarting it to re-enable its buttons", puck.label)
+            return False
+        log.info("%s: %s", puck.label, why)
         self._last_reset_at[side] = self._reset_started_at[side] = time.monotonic()
         self._hold_until[side] = time.monotonic() + self.reconnect_delay
-        self._resets_without_unlock[side] = failures + 1
         try:
             await puck.reset()
         except Exception as e:  # noqa: BLE001
             log.warning("%s: restart command failed (%s); disconnecting instead", puck.label, e)
             await puck.disconnect()
+        return True
+
+    async def _watch_idle(self, puck: ClickPuck, tick: float = 1.0) -> None:
+        """Restart a right puck that is alone and idle, before it falls asleep."""
+        while self.pucks.get(puck.side) is puck and not puck.resetting and not puck.closing:
+            now = time.monotonic()
+            # The left puck keeps the right one awake; it counts as present while
+            # it is connected or restarting.
+            if zp.Side.LEFT in self.pucks or zp.Side.LEFT in self._reset_started_at:
+                self._left_seen_at = now
+            idle = now - max(puck.idle_since, self._left_seen_at)
+            if idle >= self.right_idle_reset and not puck.pressed:
+                await self._restart(puck, f"no button for {idle:.0f}s and no left puck; "
+                                          "restarting it before it falls asleep")
+                return
+            await asyncio.sleep(tick)
+
+    def _on_challenge(self, puck: ClickPuck, payload: bytes) -> None:
+        if self.unlock is None or not self.unlock.ready:
+            log.debug("%s: unlock challenge ignored (not signed in to Zwift)", puck.label)
+            return
+        # The puck may repeat its challenge; only the newest one gets answered.
+        if (task := self._solves.get(puck.side)) and not task.done():
+            task.cancel()
+        self._solves[puck.side] = asyncio.create_task(self._answer_challenge(puck, payload))
+
+    async def _answer_challenge(self, puck: ClickPuck, payload: bytes) -> None:
+        assert self.unlock is not None
+        try:
+            reply = await asyncio.wait_for(self.unlock.solve(payload), timeout=10)
+        except SignInRejected as e:
+            log.warning("%s: %s; run `python -m clickbridge.zwift_login` again "
+                        "(falling back to restarting the puck)", puck.label, e)
+            return
+        except (UnlockError, asyncio.TimeoutError) as e:
+            log.warning("%s: Zwift unlock failed: %s (falling back to restarting the puck)",
+                        puck.label, e or "timeout")
+            return
+        if puck.closing or puck.resetting or self.pucks.get(puck.side) is not puck:
+            return
+        try:
+            await puck.write(zp.UNLOCK_REPLY_PREFIX + reply)
+        except Exception as e:  # noqa: BLE001
+            log.warning("%s: could not send the unlock answer: %s", puck.label, e)
+            return
+        log.info("%s: unlocked via Zwift", puck.label)
 
     def _note_other_zwift(self, device: BLEDevice, manufacturer_data: dict[int, bytes]) -> None:
         payload = manufacturer_data.get(zp.ZWIFT_MANUFACTURER_ID)
