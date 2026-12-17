@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.0.0...v1.0.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* mount the D-Bus directory instead of the socket file ([#3](https://github.com/Johannes11833/zwift-cog-v2/issues/3)) ([fd4035c](https://github.com/Johannes11833/zwift-cog-v2/commit/fd4035cc03df271a40607983f0cd139dcae3bd2d))
+
 ## 1.0.0 (2026-12-17)
 
 
