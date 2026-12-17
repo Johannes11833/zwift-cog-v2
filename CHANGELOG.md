@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.0.1...v1.1.0) (2026-12-17)
+
+
+### Features
+
+* unlock the left puck via Zwift and keep a lone right puck awake ([#6](https://github.com/Johannes11833/zwift-cog-v2/issues/6)) ([c16e176](https://github.com/Johannes11833/zwift-cog-v2/commit/c16e1762291834300e19d399b32798f9439b4a44))
+
 ## [1.0.1](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.0.0...v1.0.1) (2026-12-17)
 
 
