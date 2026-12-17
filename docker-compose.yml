@@ -16,7 +16,10 @@ services:
     # BLE goes through the host's BlueZ daemon over D-Bus; no privileges needed
     # beyond talking to the system bus (AppArmor's docker-default blocks that).
     volumes:
-      - /run/dbus/system_bus_socket:/run/dbus/system_bus_socket
+      # Mount the directory, not the socket file: if D-Bus isn't running yet,
+      # Docker would create an empty directory in the socket's place, which
+      # fails with "Connection refused" and blocks D-Bus from starting later.
+      - /run/dbus:/run/dbus:ro
     security_opt:
       - apparmor:unconfined
     environment:
