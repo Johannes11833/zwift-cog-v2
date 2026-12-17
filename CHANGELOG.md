@@ -1,0 +1,18 @@
+# Changelog
+
+## 1.0.0 (2026-12-17)
+
+
+### Features
+
+* add configuration for right side only connection with always connect mode ([a9dbc30](https://github.com/Johannes11833/zwift-cog-v2/commit/a9dbc308f0647bf47471f6820bef7e7ad88b393b))
+* connect pucks only while a trainer app is connected ([ba2f348](https://github.com/Johannes11833/zwift-cog-v2/commit/ba2f3484694f9a95b9d4a1449460b7af31bedfb7))
+* handle MyWhoosh keep-alives and drop silent apps ([cc1163b](https://github.com/Johannes11833/zwift-cog-v2/commit/cc1163b6f3a1f23e6bc0b5539cb2a4ffe62c09d2))
+* restart the left puck when Zwift's lock kicks in ([f69ff55](https://github.com/Johannes11833/zwift-cog-v2/commit/f69ff5538bc0b4dd5e2bc1f1e3010c3b3ce8f6b1))
+
+
+### Bug Fixes
+
+* drop stale BlueZ connections to Click pucks on startup ([28be8e5](https://github.com/Johannes11833/zwift-cog-v2/commit/28be8e5ee7ef5dee09a7c1a18f6fc0861c34c8c2))
+* less logs on long runs ([c38848e](https://github.com/Johannes11833/zwift-cog-v2/commit/c38848e70beedc8178588f1dbcf93ad4784630aa))
+* read the right puck's battery from the standard Battery Service ([ef5a60e](https://github.com/Johannes11833/zwift-cog-v2/commit/ef5a60e622caa3f64ff747e4ddece43e02a2ffc6))
