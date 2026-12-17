@@ -3,8 +3,10 @@ name: pr-title
 # PRs are squash-merged with the PR title as the commit message, and
 # release-please derives versions from those messages, so the title must be a
 # conventional commit (e.g. "feat: ...", "fix(ble): ...").
+# Plain pull_request (read-only token) is enough to read the title, and GitHub
+# blocks pull_request_target on public repositories by default.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
