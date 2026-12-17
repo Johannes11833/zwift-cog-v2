@@ -106,16 +106,6 @@ Alternatives:
 - Briefly connect the Click in the Zwift app (a free account is enough). This
   reportedly unlocks it for about 24 hours.
 
-## Releases
-
-[release-please](https://github.com/googleapis/release-please) reads the
-conventional commits on `main` and keeps a release PR open with the next
-version and `CHANGELOG.md`. Merging that PR tags the release, and the same
-workflow builds the image for amd64 and arm64 and pushes it to
-`ghcr.io/johannes11833/zwift-cog-v2` as `X.Y.Z`, `X.Y` and `latest`. Pull
-requests only build the image; a manual run ("Run workflow") pushes it tagged
-with the branch name, for testing.
-
 ## Layout
 
 - `clickbridge/zwift_protocol.py`: Click v2 UUIDs, handshake and frame parsing (pure, unit tested)
