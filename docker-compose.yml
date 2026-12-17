@@ -1,5 +1,8 @@
 services:
   clickbridge:
+    # Released images (amd64 + arm64): `docker compose pull && docker compose up -d`.
+    # For local changes: `docker compose up --build -d`.
+    image: ghcr.io/johannes11833/zwift-cog-v2:latest
     build: .
     container_name: clickbridge
     restart: unless-stopped

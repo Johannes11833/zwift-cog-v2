@@ -17,6 +17,18 @@ docker compose up --build -d
 docker compose logs -f
 ```
 
+The image is based on `python:3.13-alpine` (~85 MB) and runs on amd64 and
+arm64, e.g. a Raspberry Pi Zero 2 W. On a Pi, use a **64-bit** OS
+(`dpkg --print-architecture` must print `arm64`): on 32-bit (armhf) there is no
+prebuilt `dbus-fast` wheel.
+
+Released images are published to GHCR, so a Pi doesn't have to build anything:
+
+```bash
+docker login ghcr.io          # only while the repo/package is private (PAT with read:packages)
+docker compose pull && docker compose up -d
+```
+
 By default (`CONNECT_MODE=app`) the bridge only connects to the pucks while
 MyWhoosh is connected to it, like Zwift does during a ride. Between rides the
 pucks are left alone so they can sleep and save battery:
@@ -93,6 +105,16 @@ Alternatives:
   No gaps.
 - Briefly connect the Click in the Zwift app (a free account is enough). This
   reportedly unlocks it for about 24 hours.
+
+## Releases
+
+[release-please](https://github.com/googleapis/release-please) reads the
+conventional commits on `main` and keeps a release PR open with the next
+version and `CHANGELOG.md`. Merging that PR tags the release, and the same
+workflow builds the image for amd64 and arm64 and pushes it to
+`ghcr.io/johannes11833/zwift-cog-v2` as `X.Y.Z`, `X.Y` and `latest`. Pull
+requests only build the image; a manual run ("Run workflow") pushes it tagged
+with the branch name, for testing.
 
 ## Layout
 
