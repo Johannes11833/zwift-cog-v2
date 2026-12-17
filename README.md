@@ -111,6 +111,10 @@ may break if Zwift changes it, and using it may not be covered by Zwift's terms.
 If the unlock fails (no internet, sign-in expired), the bridge falls back to the
 restart below and logs a warning.
 
+A side effect: with both pucks connected and unlocked, their LEDs turn off
+after a while, as they do with Zwift, which saves battery. Without the unlock
+they stay solid blue the whole time.
+
 ### Without a sign-in: restart it
 
 By default (`LEFT_PUCK_RESET=true`), the bridge reboots the left puck
