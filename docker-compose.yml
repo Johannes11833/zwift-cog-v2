@@ -20,6 +20,8 @@ services:
       # Docker would create an empty directory in the socket's place, which
       # fails with "Connection refused" and blocks D-Bus from starting later.
       - /run/dbus:/run/dbus:ro
+      # Zwift sign-in for unlocking the left puck (zwift-token.json); see README.
+      - ./data:/data
     security_opt:
       - apparmor:unconfined
     environment:
@@ -30,6 +32,8 @@ services:
       CLICK_SIDES: left,right      # which pucks to connect
       RIGHT_SIDE_ONLY: "false"     # true: only the right puck; B becomes shift down
       LEFT_PUCK_RESET: "true"      # reboot the left puck when Zwift's lock kicks in (~4-6 s gap per minute)
+      ZWIFT_TOKEN_FILE: /data/zwift-token.json  # Zwift sign-in: unlocks the left puck instead (zwift_login)
+      RIGHT_IDLE_RESET: "50"       # right puck alone: restart it after this many idle seconds (0: off)
       OBC_NAME: Zwift Click v2     # name shown in MyWhoosh
       OBC_PORT: "36867"
       # ADVERTISE_IP: 192.168.1.10 # LAN IP to announce (default: interface of the default route)

@@ -2,3 +2,6 @@ __pycache__/
 *.pyc
 .git/
 .venv/
+# Zwift sign-in session: a credential
+zwift-token.json
+data/
