@@ -36,5 +36,6 @@ services:
       RIGHT_IDLE_RESET: "50"       # right puck alone: restart it after this many idle seconds (0: off)
       OBC_NAME: Zwift Click v2     # name shown in MyWhoosh
       OBC_PORT: "36867"
+      WEB_PORT: "8080"             # status page: http://<host>:8080 (0: off)
       # ADVERTISE_IP: 192.168.1.10 # LAN IP to announce (default: interface of the default route)
       # BUTTON_MAP: "plus=01;minus=02;z=40:03"  # override button -> OpenBikeControl ids (hex), optional :value sent on press

@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>clickbridge</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --card: #fff; --text: #1c1f24; --muted: #6b7280; --line: #e3e6ea;
+    --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --info: #2563eb; --idle: #9ca3af;
+    --chip: #eef0f3; --chip-on: #2563eb; --log-bg: #fbfbfc;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111316; --card: #1a1d21; --text: #e6e8eb; --muted: #9aa1ab; --line: #2a2e34;
+      --chip: #252930; --log-bg: #14161a; --info: #60a5fa; --chip-on: #3b82f6;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 32px; display: grid; gap: 16px; }
+  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  header .live { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--idle); display: inline-block; flex: none; }
+  .dot.ok { background: var(--ok); } .dot.warn { background: var(--warn); } .dot.bad { background: var(--bad); }
+  .cards { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 10px; align-content: start; }
+  .card h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+  .state { font-size: 13px; color: var(--muted); }
+  .rows { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 14px; }
+  .rows dt { color: var(--muted); } .rows dd { margin: 0; overflow-wrap: anywhere; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+  .battery { display: flex; align-items: center; gap: 8px; }
+  .bar { width: 70px; height: 8px; border-radius: 4px; background: var(--chip); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--ok); }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { min-width: 34px; padding: 4px 8px; border-radius: 8px; background: var(--chip); text-align: center; font-weight: 600; transition: background .08s, color .08s; }
+  .chip.on { background: var(--chip-on); color: #fff; }
+  .disabled .chips, .disabled .rows { opacity: .45; }
+  .settings { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
+  .settings b { color: var(--text); font-weight: 500; }
+  .log { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: grid; grid-template-rows: auto 1fr; min-height: 0; }
+  .log .bar-top { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .log .bar-top h2 { margin: 0 auto 0 0; font-size: 15px; }
+  .log input[type=search] { font: inherit; font-size: 13px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 180px; }
+  .log label { font-size: 13px; color: var(--muted); display: flex; gap: 4px; align-items: center; }
+  #log { height: 420px; overflow: auto; padding: 8px 14px; background: var(--log-bg); border-radius: 0 0 12px 12px; }
+  #log div { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1px 0; }
+  #log .t { color: var(--muted); } #log .n { color: var(--muted); }
+  #log .WARNING .m, #log .WARNING .l { color: var(--warn); }
+  #log .ERROR .m, #log .ERROR .l, #log .CRITICAL .m { color: var(--bad); }
+  #log .DEBUG { color: var(--muted); }
+  #log .press .m { color: var(--info); }
+  #log .hidden { display: none; }
+  .resume { font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--bg); color: var(--text); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>clickbridge</h1>
+    <span class="meta" id="meta"></span>
+    <span class="live"><span class="dot" id="live-dot"></span><span id="live">connecting…</span></span>
+  </header>
+
+  <section class="cards">
+    <article class="card" id="app">
+      <h2><span class="dot"></span>MyWhoosh</h2>
+      <div class="state"></div>
+      <dl class="rows"></dl>
+    </article>
+    <article class="card" id="left"></article>
+    <article class="card" id="right"></article>
+  </section>
+
+  <div class="settings" id="settings"></div>
+
+  <section class="log">
+    <div class="bar-top">
+      <h2>Log</h2>
+      <input type="search" id="filter" placeholder="Filter" aria-label="Filter log">
+      <label><input type="checkbox" id="warn-only"> Warnings only</label>
+      <button class="resume" id="resume" hidden>Follow ↓</button>
+    </div>
+    <div id="log" class="mono"></div>
+  </section>
+</main>
+
+<script>
+const LABELS = { nav_up: "↑", nav_down: "↓", nav_left: "←", nav_right: "→", minus: "−", plus: "+", a: "A", b: "B", y: "Y", z: "Z" };
+const STATES = {
+  connected: ["ok", "Connected"],
+  restarting: ["warn", "Restarting…"],
+  searching: ["warn", "Searching — press a button to wake it"],
+  idle: ["", "Waiting for MyWhoosh"],
+  disabled: ["", "Not used"],
+};
+const MAX_LINES = 1500;
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const dur = (s) => s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor(s % 3600 / 60)}m`;
+const rows = (dl, pairs) => { dl.replaceChildren(...pairs.flatMap(([k, v]) => [el("dt", "", k), v instanceof Node ? (() => { const d = el("dd"); d.append(v); return d; })() : el("dd", "", v)])); };
+
+let status = null;
+
+function battery(pct) {
+  if (pct == null) return "—";
+  const wrap = el("span", "battery"), bar = el("span", "bar"), fill = el("i");
+  fill.style.width = `${pct}%`;
+  fill.style.background = pct <= 15 ? "var(--bad)" : pct <= 30 ? "var(--warn)" : "var(--ok)";
+  bar.append(fill); wrap.append(bar, `${pct}%`);
+  return wrap;
+}
+
+function lockText(side, p, s) {
+  if (side === "right") return "never locked";
+  if (p.unlocked_via_zwift && p.locked !== true) return "unlocked via Zwift";
+  if (p.locked == null) return "not reported yet";
+  if (p.locked) return s.left_reset ? "locked (restarting it)" : "locked — buttons don't work";
+  return s.zwift_unlock ? "unlocked" : "unlocked (until the next lock, ~50s)";
+}
+
+function renderPuck(side, p, s) {
+  const card = $(side);
+  card.className = `card${p.state === "disabled" ? " disabled" : ""}`;
+  const [tone, text] = STATES[p.state] || ["", p.state];
+  const h = el("h2"); h.append(el("span", `dot ${tone}`), `${side === "left" ? "Left" : "Right"} puck`);
+  const chips = el("div", "chips");
+  for (const b of p.buttons) chips.append(el("span", `chip${(p.pressed || []).includes(b) ? " on" : ""}`, LABELS[b] || b));
+  const dl = el("dl", "rows");
+  if (p.state === "connected") {
+    const pairs = [["Battery", battery(p.battery)], ["Lock", lockText(side, p, s)], ["Connected", dur(p.connected_for)], ["Last press", p.last_press == null ? "none yet" : `${dur(p.last_press)} ago`]];
+    if (side === "right" && s.pucks.left.state !== "connected" && s.pucks.left.state !== "restarting" && s.right_idle_reset > 0)
+      pairs.push(["Alone", `restarts after ${s.right_idle_reset}s idle`]);
+    pairs.push(["Address", el("span", "mono", p.address)]);
+    rows(dl, pairs);
+  }
+  card.replaceChildren(h, el("div", "state", text), chips, dl);
+}
+
+function render(s) {
+  status = s;
+  $("meta").textContent = [s.version && `v${s.version}`, `up ${dur(Math.max(0, Math.round(Date.now() / 1000 - s.started)))}`].filter(Boolean).join(" · ");
+  const apps = s.bridge.apps;
+  const app = $("app");
+  app.querySelector(".dot").className = `dot ${apps.length ? "ok" : ""}`;
+  app.querySelector(".state").textContent = apps.length
+    ? "Connected"
+    : s.connect_mode === "app" ? "Not connected — pucks stay asleep until it connects" : "Not connected";
+  rows(app.querySelector(".rows"), [
+    ...apps.map((a) => ["App", a.name ? `${a.name} (${a.peer})` : a.peer]),
+    ["Advertised as", s.bridge.name],
+    ["Address", el("span", "mono", s.bridge.address)],
+  ]);
+  for (const side of ["left", "right"]) renderPuck(side, s.pucks[side], s);
+  const set = $("settings");
+  set.replaceChildren();
+  for (const [k, v] of [
+    ["Connect mode", s.connect_mode],
+    ["Zwift unlock", s.zwift_unlock ? "signed in" : "not signed in"],
+    ["Left puck restart", s.left_reset ? "on" : "off"],
+    ["Right idle restart", s.right_idle_reset > 0 ? `${s.right_idle_reset}s` : "off"],
+  ]) { const span = el("span", "", `${k}: `); span.append(el("b", "", v)); set.append(span); }
+}
+
+// Log
+const logBox = $("log");
+let follow = true;
+logBox.addEventListener("scroll", () => {
+  follow = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 4;
+  $("resume").hidden = follow;
+});
+$("resume").onclick = () => { follow = true; logBox.scrollTop = logBox.scrollHeight; $("resume").hidden = true; };
+
+function visible(line) {
+  const q = $("filter").value.trim().toLowerCase();
+  if ($("warn-only").checked && !["WARNING", "ERROR", "CRITICAL"].includes(line.dataset.level)) return false;
+  return !q || line.textContent.toLowerCase().includes(q);
+}
+function applyFilter() { for (const line of logBox.children) line.classList.toggle("hidden", !visible(line)); if (follow) logBox.scrollTop = logBox.scrollHeight; }
+$("filter").addEventListener("input", applyFilter);
+$("warn-only").addEventListener("change", applyFilter);
+
+function addLog(e) {
+  const line = el("div", e.level);
+  line.dataset.level = e.level;
+  if (e.logger === "bridge" && / (pressed|released) /.test(e.message)) line.classList.add("press");
+  line.append(el("span", "t", e.time + " "), el("span", "l", e.level.padEnd(8)), el("span", "n", e.logger.padEnd(7)), el("span", "m", e.message));
+  line.classList.toggle("hidden", !visible(line));
+  logBox.append(line);
+  while (logBox.childElementCount > MAX_LINES) logBox.firstChild.remove();
+  if (follow) logBox.scrollTop = logBox.scrollHeight;
+}
+
+// Live updates
+function connect() {
+  const es = new EventSource("events");
+  let fresh = true;
+  es.onopen = () => { $("live").textContent = "live"; $("live-dot").className = "dot ok"; };
+  es.addEventListener("status", (m) => render(JSON.parse(m.data)));
+  es.addEventListener("log", (m) => {
+    if (fresh) { logBox.replaceChildren(); fresh = false; }  // the server replays recent lines on every (re)connect
+    addLog(JSON.parse(m.data));
+  });
+  es.onerror = () => {
+    $("live").textContent = "bridge not reachable, retrying…"; $("live-dot").className = "dot bad";
+    es.close(); setTimeout(connect, 2000);
+  };
+}
+setInterval(() => status && render(status), 1000);  // keep "up …" ticking between updates
+connect();
+</script>
+</body>
+</html>
