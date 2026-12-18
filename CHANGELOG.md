@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.2.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.1.0...v1.2.0) (2026-12-18)
+
+
+### Features
+
+* add a live status page with the bridge's log ([#9](https://github.com/Johannes11833/zwift-cog-v2/issues/9)) ([9d35df7](https://github.com/Johannes11833/zwift-cog-v2/commit/9d35df7b4f3315e4e4bdd10e85f2b0331e54d079))
+
+
+### Bug Fixes
+
+* remember an expired Zwift sign-in across restarts ([#10](https://github.com/Johannes11833/zwift-cog-v2/issues/10)) ([2d52ddf](https://github.com/Johannes11833/zwift-cog-v2/commit/2d52ddfbf90ba802bd0129f6943222a65195fbbf))
+
 ## [1.1.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.0.1...v1.1.0) (2026-12-17)
 
 
