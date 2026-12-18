@@ -116,6 +116,22 @@ class ZwiftUnlockClientTest(unittest.TestCase):
         with self.assertRaises(SignInRejected):
             asyncio.run(client.solve(b"x"))
         self.assertFalse(client.ready)
+        requests = len(self.state["token_requests"])
+
+        # Remembered across restarts: no new attempt until the next sign-in.
+        restarted = self.make()
+        self.assertTrue(restarted.load())
+        self.assertTrue(restarted.rejected)
+        self.assertFalse(restarted.ready)
+        with self.assertRaises(SignInRejected):
+            asyncio.run(restarted.solve(b"x"))
+        self.assertEqual(len(self.state["token_requests"]), requests)
+
+        asyncio.run(restarted.login("rider@example.com", "right"))
+        after = self.make()
+        self.assertTrue(after.load())
+        self.assertFalse(after.rejected, "a new sign-in clears it")
+        self.assertTrue(restarted.ready)
 
     def test_unreachable_zwift_is_a_plain_unlock_error(self):
         client = ZwiftUnlock(self.token_file, token_url="http://127.0.0.1:9/token", dlock_url="http://127.0.0.1:9/d")

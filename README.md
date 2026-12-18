@@ -139,7 +139,8 @@ This uses Zwift's unofficial API, the way the Zwift game does (approach
 documented by [zwiftboard](https://github.com/thomaschampagne/zwiftboard)). It
 may break if Zwift changes it, and using it may not be covered by Zwift's terms.
 If the unlock fails (no internet, sign-in expired), the bridge falls back to the
-restart below and logs a warning.
+restart below and logs a warning. An expired sign-in is noted in the token file,
+so later starts say so right away instead of retrying; signing in again clears it.
 
 A side effect: with both pucks connected and unlocked, their LEDs turn off
 after a while, as they do with Zwift, which saves battery. Without the unlock

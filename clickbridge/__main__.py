@@ -67,7 +67,11 @@ async def main(logs: LogBuffer | None = None) -> None:
     unlock: ZwiftUnlock | None = None
     if zp.Side.LEFT in sides:
         candidate = ZwiftUnlock(token_file_from_env())
-        if candidate.load():
+        if candidate.load() and candidate.rejected:
+            log.warning("the Zwift sign-in in %s has expired or was revoked: the left puck is kept working by "
+                        "restarting it; run `python -m clickbridge.zwift_login` to unlock it again",
+                        candidate.token_file)
+        elif candidate.ready:
             unlock = candidate
             log.info("Zwift sign-in found (%s): the left puck is unlocked via Zwift", candidate.token_file)
         else:
