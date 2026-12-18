@@ -6,11 +6,14 @@ import asyncio
 import logging
 import os
 import signal
+import time
+from pathlib import Path
 
 from . import zwift_protocol as zp
 from .ble import ClickManager
 from .mapping import build_map
 from .obc import ObcServer, button_name, default_advertise_ip
+from .web import LogBuffer, WebServer
 from .zwift_unlock import ZwiftUnlock, token_file_from_env
 
 log = logging.getLogger("bridge")
@@ -20,7 +23,14 @@ def env_flag(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-async def main() -> None:
+def read_version() -> str | None:
+    try:
+        return (Path(__file__).resolve().parent.parent / "version.txt").read_text().strip()
+    except OSError:
+        return None
+
+
+async def main(logs: LogBuffer | None = None) -> None:
     right_only = env_flag("RIGHT_SIDE_ONLY")
     sides = {zp.Side.RIGHT} if right_only else {zp.Side(s.strip()) for s in os.environ.get("CLICK_SIDES", "left,right").split(",")}
     mapping = build_map(os.environ.get("BUTTON_MAP", ""), right_side_only=right_only)
@@ -77,6 +87,24 @@ async def main() -> None:
     )
     await server.start()
 
+    # Status page (live puck/app status and log); WEB_PORT=0 turns it off.
+    web: WebServer | None = None
+    web_port = int(os.environ.get("WEB_PORT", "8080"))
+    if logs is not None and web_port:
+        logs.bind(asyncio.get_running_loop())
+        started, version = time.time(), read_version()
+        web = WebServer(
+            status=lambda: {"version": version, "started": started, "bridge": server.snapshot(), **manager.snapshot()},
+            logs=logs,
+            host=os.environ.get("WEB_HOST", "0.0.0.0"),
+            port=web_port,
+        )
+        try:
+            await web.start()
+        except OSError as e:
+            log.error("status page disabled: cannot listen on port %d (%s); set WEB_PORT", web_port, e)
+            web = None
+
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -88,6 +116,8 @@ async def main() -> None:
     run_task.cancel()
     await manager.close()
     await server.stop()
+    if web:
+        await web.stop()
 
 
 if __name__ == "__main__":
@@ -97,4 +127,6 @@ if __name__ == "__main__":
         datefmt="%H:%M:%S",
     )
     logging.getLogger("bleak").setLevel(logging.WARNING)
-    asyncio.run(main())
+    logs = LogBuffer()
+    logging.getLogger().addHandler(logs)
+    asyncio.run(main(logs))

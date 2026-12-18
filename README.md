@@ -71,6 +71,21 @@ connected app. The client needs `pip install zeroconf`:
 python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 ```
 
+## Status page
+
+The bridge serves a small status page at `http://<host>:8080` (`WEB_PORT`), so
+you can check it from any browser on your LAN, e.g. the tablet running MyWhoosh.
+It shows live:
+
+- whether MyWhoosh is connected (and which app and version)
+- each puck: connected, searching or restarting, battery, lock state, and which
+  buttons are pressed right now
+- the log, with a filter and a "warnings only" switch
+
+It is read-only and has no login: anyone on your network can see it, including
+puck addresses and IPs in the log. Set `WEB_HOST=127.0.0.1` to keep it on the
+host, or `WEB_PORT=0` to turn it off.
+
 ## Configuration (environment, see docker-compose.yml)
 
 | Variable          | Default            | Meaning |
@@ -86,6 +101,8 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 | `RIGHT_IDLE_RESET` | `50`             | right puck alone: restart it after this many idle seconds, before it sleeps (`0`: off) |
 | `OBC_NAME`        | `Zwift Click v2`   | name shown in MyWhoosh |
 | `OBC_PORT`        | `36867`            | TCP port |
+| `WEB_PORT`        | `8080`             | port of the status page (`0`: off) |
+| `WEB_HOST`        | `0.0.0.0`          | address the status page listens on (`127.0.0.1`: this machine only) |
 | `ADVERTISE_IP`    | default-route IP   | LAN address announced over mDNS |
 | `BUTTON_MAP`      | see `mapping.py`   | e.g. `plus=01;minus=02;z=40:03` (hex OpenBikeControl ids, optional `:value` sent on press, default 01) |
 
@@ -149,6 +166,7 @@ left puck is connected, the right one stays awake on its own.
 - `clickbridge/ble.py`: scanning, connecting and reconnecting via bleak/BlueZ
 - `clickbridge/obc.py`: OpenBikeControl TCP server and mDNS advertisement
 - `clickbridge/mapping.py`: button → action mapping
+- `clickbridge/web.py`, `static/index.html`: status page (HTTP + Server-Sent Events, no dependencies)
 - `clickbridge/zwift_unlock.py`, `zwift_login.py`: Zwift sign-in and the left puck's unlock
 - `tests/`: run with `python -m unittest discover tests`
 

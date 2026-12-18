@@ -80,6 +80,7 @@ class ClickPuck:
         self.connected_at = time.monotonic()
         self.locked: bool | None = None  # from the puck's lock-state message; None until reported
         self.resetting = False
+        self.unlocked_via_zwift = False
         self.battery: int | None = None
         # Prefer the standard Battery Level characteristic when present: the
         # left puck's Zwift battery frames disagree with it (100% vs 90%).
@@ -88,6 +89,9 @@ class ClickPuck:
         self.frames_received = 0
         self.closing = False
         self.last_button_frame_at: float | None = None
+        # The left puck also sends button frames when a right button is pressed
+        # (with none of its own buttons set), so frames don't mean "pressed here".
+        self.last_press_at: float | None = None
         self._pressed: frozenset[str] = frozenset()
         self._disconnected = asyncio.Event()
         self._handshake_event = asyncio.Event()
@@ -211,6 +215,8 @@ class ClickPuck:
         if now == self._pressed:
             return
         pressed, released = now - self._pressed, self._pressed - now
+        if pressed:
+            self.last_press_at = time.monotonic()
         self._pressed = now
         self.on_buttons(self.side, now, pressed, released)
 
@@ -476,7 +482,44 @@ class ClickManager:
         except Exception as e:  # noqa: BLE001
             log.warning("%s: could not send the unlock answer: %s", puck.label, e)
             return
+        puck.unlocked_via_zwift = True
         log.info("%s: unlocked via Zwift", puck.label)
+
+    def snapshot(self) -> dict:
+        """Current state of both pucks, for the status page."""
+        now = time.monotonic()
+        waiting = self.gate is None or self.gate.is_set()
+        pucks = {}
+        for side in zp.Side:
+            puck = self.pucks.get(side)
+            if puck is not None:
+                state = "restarting" if puck.resetting else "connected"
+            elif side not in self.sides:
+                state = "disabled"
+            elif side in self._reset_started_at:
+                state = "restarting"
+            else:
+                state = "searching" if waiting else "idle"
+            pucks[side.value] = {
+                "state": state,
+                "buttons": list(zp.SIDE_BUTTONS[side]),
+                **({
+                    "address": puck.device.address,
+                    "battery": puck.battery,
+                    "locked": puck.locked,
+                    "unlocked_via_zwift": puck.unlocked_via_zwift,
+                    "pressed": sorted(puck.pressed),
+                    "connected_for": round(now - puck.connected_at),
+                    "last_press": None if puck.last_press_at is None else round(now - puck.last_press_at),
+                } if puck is not None else {}),
+            }
+        return {
+            "connect_mode": "always" if self.gate is None else "app",
+            "zwift_unlock": self.unlock is not None and self.unlock.ready,
+            "left_reset": self.left_reset,
+            "right_idle_reset": self.right_idle_reset,
+            "pucks": pucks,
+        }
 
     def _note_other_zwift(self, device: BLEDevice, manufacturer_data: dict[int, bytes]) -> None:
         payload = manufacturer_data.get(zp.ZWIFT_MANUFACTURER_ID)
