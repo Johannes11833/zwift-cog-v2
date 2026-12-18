@@ -1,12 +1,26 @@
 # clickbridge — Zwift Click v2 → MyWhoosh
 
+[![Release](https://img.shields.io/github/v/release/Johannes11833/zwift-cog-v2?sort=semver)](https://github.com/Johannes11833/zwift-cog-v2/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Johannes11833/zwift-cog-v2/release.yml?branch=main&label=build)](https://github.com/Johannes11833/zwift-cog-v2/actions/workflows/release.yml)
+[![Image](https://img.shields.io/badge/ghcr.io-zwift--cog--v2-2496ED?logo=docker&logoColor=white)](https://github.com/Johannes11833/zwift-cog-v2/pkgs/container/zwift-cog-v2)
+![Platforms](https://img.shields.io/badge/platform-amd64%20%7C%20arm64-lightgrey)
+![Python](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
+[![OpenBikeControl](https://img.shields.io/badge/protocol-OpenBikeControl-orange)](https://github.com/OpenBikeControl/openbikecontrol-protocol)
+
 Connects to both Zwift Click v2 pucks over Bluetooth LE and forwards the button
 presses to MyWhoosh over the local network, using the open
 [OpenBikeControl](https://github.com/OpenBikeControl/openbikecontrol-protocol)
 protocol. MyWhoosh supports this protocol natively.
 
-```
-Click v2 pucks ──BLE──> [Linux host: BlueZ ⇄ D-Bus ⇄ container] ──TCP :36867 / mDNS──> MyWhoosh (PC, tablet, ...)
+```mermaid
+flowchart LR
+    L["Left puck<br/>− ← → ↑ ↓"] -- BLE --> BZ
+    R["Right puck<br/>+ A B Y Z"] -- BLE --> BZ
+    subgraph H["Linux host (e.g. Raspberry Pi)"]
+        BZ["BlueZ"] <-- D-Bus --> B["clickbridge<br/>(Docker)"]
+    end
+    B -- "OpenBikeControl<br/>TCP :36867 + mDNS" --> M["MyWhoosh<br/>(PC, tablet, …)"]
+    B -. "unlock challenge<br/>(optional)" .-> Z[("Zwift API")]
 ```
 
 ## Run
@@ -25,7 +39,6 @@ prebuilt `dbus-fast` wheel.
 Released images are published to GHCR, so a Pi doesn't have to build anything:
 
 ```bash
-docker login ghcr.io          # only while the repo/package is private (PAT with read:packages)
 docker compose pull && docker compose up -d
 ```
 
