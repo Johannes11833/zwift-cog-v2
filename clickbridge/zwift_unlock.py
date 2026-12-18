@@ -60,6 +60,9 @@ class Tokens:
     access_token: str = ""
     refresh_token: str = ""
     expires_at: float = 0.0  # unix time
+    # Zwift refused the refresh token: the session is dead until the next sign-in.
+    # Stored, so a restart reports it instead of trying again.
+    rejected: bool = False
 
 
 class ZwiftUnlock:
@@ -70,13 +73,12 @@ class ZwiftUnlock:
         self.token_url = token_url
         self.dlock_url = dlock_url
         self._tokens = Tokens()
-        self._rejected = False
         self._lock = asyncio.Lock()
 
     # -- session storage -------------------------------------------------
 
     def load(self) -> bool:
-        """Load the stored session. Returns False if there is none."""
+        """Load the stored session. Returns False if there is none (see ``rejected``)."""
         try:
             data = json.loads(self.token_file.read_text())
         except FileNotFoundError:
@@ -85,12 +87,16 @@ class ZwiftUnlock:
             log.warning("Zwift sign-in file %s is unreadable (%s); sign in again", self.token_file, e)
             return False
         self._tokens = Tokens(**{k: data.get(k, v) for k, v in asdict(Tokens()).items()})
-        self._rejected = False
         return bool(self._tokens.refresh_token)
 
     @property
     def ready(self) -> bool:
-        return bool(self._tokens.refresh_token) and not self._rejected
+        return bool(self._tokens.refresh_token) and not self._tokens.rejected
+
+    @property
+    def rejected(self) -> bool:
+        """Zwift refused the stored session; run zwift_login again."""
+        return self._tokens.rejected
 
     def _save(self) -> None:
         """Write the session atomically, readable by the owner only."""
@@ -123,7 +129,8 @@ class ZwiftUnlock:
             await self._token_request({"grant_type": "refresh_token", "client_id": CLIENT_ID,
                                        "refresh_token": self._tokens.refresh_token})
         except SignInRejected:
-            self._rejected = True
+            self._tokens.rejected = True
+            self._save()
             raise
 
     async def _token_request(self, form: dict[str, str]) -> None:
@@ -146,7 +153,6 @@ class ZwiftUnlock:
         if not refresh:
             raise UnlockError("Zwift sign-in returned no refresh token")
         self._tokens = Tokens(reply["access_token"], refresh, time.time() + float(reply.get("expires_in", 0)))
-        self._rejected = False
         self._save()
 
     # -- d-lock ----------------------------------------------------------
@@ -156,7 +162,7 @@ class ZwiftUnlock:
         async with self._lock:  # one refresh at a time; tokens rotate on refresh
             if not self._tokens.refresh_token:
                 raise UnlockError("not signed in to Zwift")
-            if self._rejected:
+            if self._tokens.rejected:
                 raise SignInRejected("the Zwift sign-in was rejected; sign in again")
             if time.time() + REFRESH_LEEWAY >= self._tokens.expires_at:
                 await self._refresh()
