@@ -11,4 +11,11 @@ COPY version.txt .
 COPY clickbridge ./clickbridge
 COPY tests ./tests
 
+# Healthy while the bridge answers on its status page (busybox wget, no extra
+# packages). With WEB_PORT=0 there is nothing to ask, so it always passes.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=20s --retries=3 \
+  CMD port="${WEB_PORT:-8080}"; host="${WEB_HOST:-0.0.0.0}"; \
+      [ "$host" = 0.0.0.0 ] && host=127.0.0.1; \
+      [ "$port" = 0 ] || wget -q -T 5 -O /dev/null "http://$host:$port/api/status"
+
 CMD ["python", "-m", "clickbridge"]
