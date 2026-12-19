@@ -12,7 +12,7 @@ from pathlib import Path
 from . import zwift_protocol as zp
 from .ble import ClickManager
 from .mapping import build_map
-from .obc import ObcServer, button_name, default_advertise_ip
+from .obc import BUTTON_NAMES, ObcServer, button_name, default_advertise_ip
 from .web import LogBuffer, WebServer
 from .zwift_unlock import ZwiftUnlock, token_file_from_env
 
@@ -65,8 +65,9 @@ async def main(logs: LogBuffer | None = None) -> None:
         raise SystemExit(f"CONNECT_MODE must be 'app' or 'always', not '{connect_mode}'")
     # Unlock the left puck through Zwift if signed in (python -m clickbridge.zwift_login).
     unlock: ZwiftUnlock | None = None
+    signin: ZwiftUnlock | None = None  # also kept when expired, for the status page
     if zp.Side.LEFT in sides:
-        candidate = ZwiftUnlock(token_file_from_env())
+        signin = candidate = ZwiftUnlock(token_file_from_env())
         if candidate.load() and candidate.rejected:
             log.warning("the Zwift sign-in in %s has expired or was revoked: the left puck is kept working by "
                         "restarting it; run `python -m clickbridge.zwift_login` to unlock it again",
@@ -98,7 +99,7 @@ async def main(logs: LogBuffer | None = None) -> None:
         logs.bind(asyncio.get_running_loop())
         started, version = time.time(), read_version()
         web = WebServer(
-            status=lambda: {"version": version, "started": started, "bridge": server.snapshot(), **manager.snapshot()},
+            status=lambda: status_snapshot(version, started, server, manager, signin, mapping),
             logs=logs,
             host=os.environ.get("WEB_HOST", "0.0.0.0"),
             port=web_port,
@@ -123,6 +124,24 @@ async def main(logs: LogBuffer | None = None) -> None:
     await server.stop()
     if web:
         await web.stop()
+
+
+def zwift_state(signin: ZwiftUnlock | None) -> str:
+    if signin is None:
+        return "not_used"  # left puck not used
+    if signin.rejected:
+        return "expired"
+    return "signed_in" if signin.ready else "not_signed_in"
+
+
+def status_snapshot(version, started, server, manager, signin, mapping) -> dict:  # noqa: ANN001
+    snap = {"version": version, "started": started, "bridge": server.snapshot(), **manager.snapshot()}
+    snap["zwift"]["state"] = zwift_state(signin)
+    snap["mapping"] = {
+        button: [{"id": i, "value": v, "name": BUTTON_NAMES.get(i, f"0x{i:02X}")} for i, v in actions]
+        for button, actions in mapping.items()
+    }
+    return snap
 
 
 if __name__ == "__main__":

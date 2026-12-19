@@ -101,7 +101,10 @@ It shows live:
 
 - whether MyWhoosh is connected (and which app and version)
 - each puck: connected, searching or restarting, battery, lock state, and which
-  buttons are pressed right now
+  buttons are pressed right now; hover over a button to see what it does
+  (dimmed: not mapped, or not supported by the connected app)
+- the Zwift sign-in: when it last unlocked the left puck, and a warning when the
+  sign-in has expired or an unlock failed
 - the log, with a filter and a "warnings only" switch
 
 Served over HTTPS, e.g. behind a reverse proxy like Nginx Proxy Manager with a
