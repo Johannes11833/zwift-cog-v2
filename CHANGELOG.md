@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.2.0...v1.3.0) (2026-12-19)
+
+
+### Features
+
+* add an app icon and match the status page to it ([#14](https://github.com/Johannes11833/zwift-cog-v2/issues/14)) ([1f8203f](https://github.com/Johannes11833/zwift-cog-v2/commit/1f8203fb81c66d34c525dbbfaa781afd641d87d0))
+* make the status page installable as an app ([#15](https://github.com/Johannes11833/zwift-cog-v2/issues/15)) ([71f68f0](https://github.com/Johannes11833/zwift-cog-v2/commit/71f68f0879a64b9c4a9546203d65e66e8d7560e6))
+* show button mapping and Zwift sign-in health on the status page ([#18](https://github.com/Johannes11833/zwift-cog-v2/issues/18)) ([5e4f6e2](https://github.com/Johannes11833/zwift-cog-v2/commit/5e4f6e24d8b6173f5e67685b3c5a3ab9292744cf))
+
+
+### Bug Fixes
+
+* **deps:** bump the python-packages group with 2 updates ([#19](https://github.com/Johannes11833/zwift-cog-v2/issues/19)) ([fd0c9e3](https://github.com/Johannes11833/zwift-cog-v2/commit/fd0c9e3d102175e46e1c9ee82b1b8c6528528243))
+* make the status page work behind nginx and log its LAN address ([#12](https://github.com/Johannes11833/zwift-cog-v2/issues/12)) ([f84083a](https://github.com/Johannes11833/zwift-cog-v2/commit/f84083a99229c08d3ac4a50ed7aa4f7f488b14c2))
+
 ## [1.2.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.1.0...v1.2.0) (2026-12-18)
 
 
