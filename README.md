@@ -44,6 +44,11 @@ Released images are published to GHCR, so a Pi doesn't have to build anything:
 docker compose pull && docker compose up -d
 ```
 
+The container reports its health (`docker ps` shows `healthy` / `unhealthy`) by
+asking the status page every 30 s. Docker doesn't restart unhealthy containers
+on its own; a watcher such as
+[autoheal](https://github.com/willfarrell/docker-autoheal) can.
+
 By default (`CONNECT_MODE=app`) the bridge only connects to the pucks while
 MyWhoosh is connected to it, like Zwift does during a ride. Between rides the
 pucks are left alone so they can sleep and save battery:

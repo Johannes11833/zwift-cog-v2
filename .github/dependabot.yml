@@ -1,0 +1,34 @@
+# Weekly dependency updates. Titles follow Conventional Commits so the PR title
+# check passes and release-please picks them up: runtime updates (Python
+# packages, base image) as fix(deps) -> patch release; CI updates as chore(deps).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python-packages:
+        patterns: ["*"]
+    commit-message:
+      prefix: fix
+      include: scope
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: fix
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope
