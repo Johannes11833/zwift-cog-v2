@@ -75,6 +75,21 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 
 ## Status page
 
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/status-page-light.png"><img src="docs/status-page-light.png" alt="Status page in light mode"></a>
+      <br><sub><b>Light mode</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/status-page-dark.png"><img src="docs/status-page-dark.png" alt="Status page in dark mode"></a>
+      <br><sub><b>Dark mode</b></sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center"><sub>During a ride: MyWhoosh and both pucks connected, <b>+</b> held on the right puck. The theme follows your system setting.</sub></p>
+
 The bridge serves a small status page at `http://<host>:8080` (`WEB_PORT`), so
 you can check it from any browser on your LAN, e.g. the tablet running MyWhoosh.
 It shows live:
@@ -87,8 +102,7 @@ It shows live:
 Served over HTTPS, e.g. behind a reverse proxy like Nginx Proxy Manager with a
 certificate, the page can be installed as an app on Android, iOS or desktop
 (browser menu → *Install app* / *Add to Home Screen*). It then opens in its own
-window with the clickbridge icon. Over plain HTTP, browsers only offer a
-bookmark.
+window. Over plain HTTP, browsers only offer a bookmark.
 
 It is read-only and has no login: anyone on your network can see it, including
 puck addresses and IPs in the log. Set `WEB_HOST=127.0.0.1` to keep it on the
