@@ -6,6 +6,8 @@
 <title>clickbridge</title>
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f2a1d">
 <style>
   :root {
     --bg: #f5f6f8; --card: #fff; --text: #1c1f24; --muted: #6b7280; --line: #e3e6ea;
@@ -217,6 +219,8 @@ function connect() {
 }
 setInterval(() => status && render(status), 1000);  // keep "up …" ticking between updates
 connect();
+// Installable app (needs HTTPS; see README): keep the page available while the bridge is down.
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 </script>
 </body>
 </html>
