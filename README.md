@@ -7,6 +7,7 @@
 [![Image](https://img.shields.io/badge/ghcr.io-zwift--cog--v2-2496ED?logo=docker&logoColor=white)](https://github.com/Johannes11833/zwift-cog-v2/pkgs/container/zwift-cog-v2)
 ![Platforms](https://img.shields.io/badge/platform-amd64%20%7C%20arm64-lightgrey)
 ![Python](https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white)
+[![License: MIT](https://img.shields.io/github/license/Johannes11833/zwift-cog-v2)](LICENSE)
 [![OpenBikeControl](https://img.shields.io/badge/protocol-OpenBikeControl-orange)](https://github.com/OpenBikeControl/openbikecontrol-protocol)
 
 Connects to both Zwift Click v2 pucks over Bluetooth LE and forwards the button
@@ -206,3 +207,7 @@ Protocol knowledge comes from the public parts of
 [zwiftplay](https://github.com/ajchellew/zwiftplay); the unlock and the right puck's
 idle behaviour from [zwiftboard](https://github.com/thomaschampagne/zwiftboard) and
 [swift-click](https://github.com/benoitzelsmann/swift-click).
+
+## License
+
+[MIT](LICENSE). Not affiliated with or endorsed by Zwift or MyWhoosh.
