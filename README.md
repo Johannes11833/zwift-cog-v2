@@ -75,6 +75,11 @@ python -m clickbridge.obc_client      # discovers via mDNS, prints button events
 
 ## Status page
 
+<p align="center">
+  <img src="docs/status-page-light.png" alt="Status page in light mode" width="49%">
+  <img src="docs/status-page-dark.png" alt="Status page in dark mode" width="49%">
+</p>
+
 The bridge serves a small status page at `http://<host>:8080` (`WEB_PORT`), so
 you can check it from any browser on your LAN, e.g. the tablet running MyWhoosh.
 It shows live:
