@@ -43,12 +43,15 @@
   .bar i { display: block; height: 100%; background: var(--ok); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chip { min-width: 34px; padding: 4px 8px; border-radius: 8px; background: var(--chip); text-align: center; font-weight: 600; transition: background .08s, color .08s; }
-  .chip { border: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
-  .chip.dim { opacity: .4; }
-  .chip.on { background: var(--chip-on); color: var(--chip-on-text); opacity: 1; }
-  .chip.sel:not(.on) { box-shadow: inset 0 0 0 2px var(--info); }
-  .hint { font-size: 13px; color: var(--muted); min-height: 1.45em; }
-  .hint b { color: var(--text); font-weight: 600; }
+  .chip { position: relative; cursor: default; }
+  .chip.dim { color: color-mix(in srgb, var(--text) 35%, transparent); background: color-mix(in srgb, var(--chip) 60%, transparent); }
+  .chip.on { background: var(--chip-on); color: var(--chip-on-text); }
+  /* What the button does, shown on hover */
+  .chip[data-tip]:hover::after {
+    content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
+    background: var(--text); color: var(--card); font-size: 12px; font-weight: 500; padding: 4px 8px;
+    border-radius: 6px; width: max-content; max-width: 200px; text-align: center; pointer-events: none; z-index: 10;
+  }
   #notices { display: grid; gap: 8px; }
   #notices:empty { display: none; }
   .notice { border-radius: 10px; padding: 10px 14px; font-size: 14px; border: 1px solid; }
@@ -126,7 +129,6 @@ const dur = (s) => s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 6
 const rows = (dl, pairs) => { dl.replaceChildren(...pairs.flatMap(([k, v]) => [el("dt", "", k), v instanceof Node ? (() => { const d = el("dd"); d.append(v); return d; })() : el("dd", "", v)])); };
 
 let status = null;
-const selected = { left: null, right: null };  // button tapped on the page, to show what it does
 const ago = (t) => `${dur(Math.max(0, Math.round(Date.now() / 1000 - t)))} ago`;
 
 // Button ids the connected apps support (null: no app said, so assume all).
@@ -134,7 +136,7 @@ function supportedIds(s) {
   const lists = s.bridge.apps.map((a) => a.buttons).filter(Boolean);
   return lists.length ? new Set(lists.flat()) : null;
 }
-function appName(s) { return s.bridge.apps.find((a) => a.buttons)?.name || "the app"; }
+function appName(s) { return (s.bridge.apps.find((a) => a.buttons)?.name || "the app").replace(/\s+v?[\d.]+$/, ""); }
 
 // What a button does: [text, unusable?]
 function describe(button, s) {
@@ -169,29 +171,29 @@ function renderPuck(side, p, s) {
   const card = $(side);
   card.className = `card${p.state === "disabled" ? " disabled" : ""}`;
   const [tone, text] = STATES[p.state] || ["", p.state];
-  const h = el("h2"); h.append(el("span", `dot ${tone}`), `${side === "left" ? "Left" : "Right"} puck`);
-  const chips = el("div", "chips");
-  const pressed = p.pressed || [];
-  for (const b of p.buttons) {
-    const [what, unusable] = describe(b, s);
-    const chip = el("button", `chip${pressed.includes(b) ? " on" : ""}${unusable ? " dim" : ""}${selected[side] === b ? " sel" : ""}`, LABELS[b] || b);
-    chip.type = "button"; chip.title = `${LABELS[b] || b} → ${what}`;
-    chip.onclick = () => { selected[side] = selected[side] === b ? null : b; render(status); };
-    chips.append(chip);
+  // The card is built once and updated in place, so a hovered button keeps its tooltip.
+  if (!card.firstChild) {
+    const h = el("h2"); h.append(el("span", "dot"), `${side === "left" ? "Left" : "Right"} puck`);
+    const chips = el("div", "chips");
+    for (const b of p.buttons) { const chip = el("span", "chip", LABELS[b] || b); chip.dataset.button = b; chips.append(chip); }
+    card.append(h, el("div", "state"), chips, el("dl", "rows"));
   }
-  const hint = el("div", "hint");
-  const shown = pressed[0] || selected[side];
-  if (shown) { hint.append(el("b", "", `${LABELS[shown] || shown} → `), describe(shown, s)[0]); }
-  else if (p.state !== "disabled") hint.textContent = "Tap a button to see what it does";
-  const dl = el("dl", "rows");
+  card.querySelector(".dot").className = `dot ${tone}`;
+  card.querySelector(".state").textContent = text;
+  const pressed = p.pressed || [];
+  for (const chip of card.querySelectorAll(".chip")) {
+    const b = chip.dataset.button, [what, unusable] = describe(b, s);
+    chip.className = `chip${pressed.includes(b) ? " on" : ""}${unusable ? " dim" : ""}`;
+    if (chip.dataset.tip !== what) chip.dataset.tip = what;
+  }
+  const dl = card.querySelector(".rows");
   if (p.state === "connected") {
     const pairs = [["Battery", battery(p.battery)], ["Lock", lockText(side, p, s)], ["Connected", dur(p.connected_for)], ["Last press", p.last_press == null ? "none yet" : `${dur(p.last_press)} ago`]];
     if (side === "right" && s.pucks.left.state !== "connected" && s.pucks.left.state !== "restarting" && s.right_idle_reset > 0)
       pairs.push(["Alone", `restarts after ${s.right_idle_reset}s idle`]);
     pairs.push(["Address", el("span", "mono", p.address)]);
     rows(dl, pairs);
-  }
-  card.replaceChildren(h, el("div", "state", text), chips, hint, dl);
+  } else dl.replaceChildren();
 }
 
 function render(s) {
