@@ -182,6 +182,8 @@ class ManagerUnlockTest(unittest.TestCase):
             await asyncio.sleep(0.05)
             self.assertEqual(unlock.challenges, [bytes.fromhex("0a 21 03 5d 9d")])
             self.assertEqual(left.written, [bytes.fromhex("ff 04 00 12 34")])
+            self.assertIsNotNone(manager.last_unlock_at)
+            self.assertIsNone(manager.last_unlock_error)
 
         asyncio.run(run())
 
@@ -193,6 +195,8 @@ class ManagerUnlockTest(unittest.TestCase):
                 left._on_data(SimpleNamespace(uuid="00000002"), bytearray(CHALLENGE))
                 await asyncio.sleep(0.05)
                 self.assertEqual(left.written, [], unlock)
+                if unlock is not None and unlock.error:
+                    self.assertEqual(manager.last_unlock_error["message"], "offline")
 
         asyncio.run(run())
 

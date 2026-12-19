@@ -43,7 +43,19 @@
   .bar i { display: block; height: 100%; background: var(--ok); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chip { min-width: 34px; padding: 4px 8px; border-radius: 8px; background: var(--chip); text-align: center; font-weight: 600; transition: background .08s, color .08s; }
-  .chip.on { background: var(--chip-on); color: var(--chip-on-text); }
+  .chip { border: 0; font: inherit; font-weight: 600; color: inherit; cursor: pointer; }
+  .chip.dim { opacity: .4; }
+  .chip.on { background: var(--chip-on); color: var(--chip-on-text); opacity: 1; }
+  .chip.sel:not(.on) { box-shadow: inset 0 0 0 2px var(--info); }
+  .hint { font-size: 13px; color: var(--muted); min-height: 1.45em; }
+  .hint b { color: var(--text); font-weight: 600; }
+  #notices { display: grid; gap: 8px; }
+  #notices:empty { display: none; }
+  .notice { border-radius: 10px; padding: 10px 14px; font-size: 14px; border: 1px solid; }
+  .notice.bad { background: color-mix(in srgb, var(--bad) 10%, var(--card)); border-color: color-mix(in srgb, var(--bad) 40%, var(--card)); }
+  .notice.warn { background: color-mix(in srgb, var(--warn) 10%, var(--card)); border-color: color-mix(in srgb, var(--warn) 40%, var(--card)); }
+  .notice code { font-size: 12.5px; background: var(--chip); padding: 1px 5px; border-radius: 4px; overflow-wrap: anywhere; }
+  .settings .bad { color: var(--bad); }
   .disabled .chips, .disabled .rows { opacity: .45; }
   .settings { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .settings b { color: var(--text); font-weight: 500; }
@@ -71,6 +83,8 @@
     <span class="meta" id="meta"></span>
     <span class="live"><span class="dot" id="live-dot"></span><span id="live">connecting…</span></span>
   </header>
+
+  <div id="notices"></div>
 
   <section class="cards">
     <article class="card" id="app">
@@ -112,6 +126,27 @@ const dur = (s) => s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 6
 const rows = (dl, pairs) => { dl.replaceChildren(...pairs.flatMap(([k, v]) => [el("dt", "", k), v instanceof Node ? (() => { const d = el("dd"); d.append(v); return d; })() : el("dd", "", v)])); };
 
 let status = null;
+const selected = { left: null, right: null };  // button tapped on the page, to show what it does
+const ago = (t) => `${dur(Math.max(0, Math.round(Date.now() / 1000 - t)))} ago`;
+
+// Button ids the connected apps support (null: no app said, so assume all).
+function supportedIds(s) {
+  const lists = s.bridge.apps.map((a) => a.buttons).filter(Boolean);
+  return lists.length ? new Set(lists.flat()) : null;
+}
+function appName(s) { return s.bridge.apps.find((a) => a.buttons)?.name || "the app"; }
+
+// What a button does: [text, unusable?]
+function describe(button, s) {
+  const actions = s.mapping?.[button] || [];
+  if (!actions.length) return ["not mapped", true];
+  const ids = supportedIds(s);
+  const parts = actions.map((a) => {
+    const name = a.name + (a.value !== 1 ? ` (value ${a.value})` : "");
+    return ids && !ids.has(a.id) ? `${name} — not supported by ${appName(s)}` : name;
+  });
+  return [parts.join(", "), ids != null && actions.every((a) => !ids.has(a.id))];
+}
 
 function battery(pct) {
   if (pct == null) return "—";
@@ -136,7 +171,18 @@ function renderPuck(side, p, s) {
   const [tone, text] = STATES[p.state] || ["", p.state];
   const h = el("h2"); h.append(el("span", `dot ${tone}`), `${side === "left" ? "Left" : "Right"} puck`);
   const chips = el("div", "chips");
-  for (const b of p.buttons) chips.append(el("span", `chip${(p.pressed || []).includes(b) ? " on" : ""}`, LABELS[b] || b));
+  const pressed = p.pressed || [];
+  for (const b of p.buttons) {
+    const [what, unusable] = describe(b, s);
+    const chip = el("button", `chip${pressed.includes(b) ? " on" : ""}${unusable ? " dim" : ""}${selected[side] === b ? " sel" : ""}`, LABELS[b] || b);
+    chip.type = "button"; chip.title = `${LABELS[b] || b} → ${what}`;
+    chip.onclick = () => { selected[side] = selected[side] === b ? null : b; render(status); };
+    chips.append(chip);
+  }
+  const hint = el("div", "hint");
+  const shown = pressed[0] || selected[side];
+  if (shown) { hint.append(el("b", "", `${LABELS[shown] || shown} → `), describe(shown, s)[0]); }
+  else if (p.state !== "disabled") hint.textContent = "Tap a button to see what it does";
   const dl = el("dl", "rows");
   if (p.state === "connected") {
     const pairs = [["Battery", battery(p.battery)], ["Lock", lockText(side, p, s)], ["Connected", dur(p.connected_for)], ["Last press", p.last_press == null ? "none yet" : `${dur(p.last_press)} ago`]];
@@ -145,7 +191,7 @@ function renderPuck(side, p, s) {
     pairs.push(["Address", el("span", "mono", p.address)]);
     rows(dl, pairs);
   }
-  card.replaceChildren(h, el("div", "state", text), chips, dl);
+  card.replaceChildren(h, el("div", "state", text), chips, hint, dl);
 }
 
 function render(s) {
@@ -163,14 +209,40 @@ function render(s) {
     ["Address", el("span", "mono", s.bridge.address)],
   ]);
   for (const side of ["left", "right"]) renderPuck(side, s.pucks[side], s);
+  const z = s.zwift;
+  const zText = {
+    signed_in: z.last_unlock ? `signed in · last unlock ${ago(z.last_unlock)}` : "signed in",
+    expired: "sign-in expired",
+    not_signed_in: "not signed in",
+  }[z.state];
   const set = $("settings");
   set.replaceChildren();
-  for (const [k, v] of [
+  for (const [k, v, cls] of [
     ["Connect mode", s.connect_mode],
-    ["Zwift unlock", s.zwift_unlock ? "signed in" : "not signed in"],
+    ...(zText ? [["Zwift unlock", zText, z.state === "expired" ? "bad" : ""]] : []),
     ["Left puck restart", s.left_reset ? "on" : "off"],
     ["Right idle restart", s.right_idle_reset > 0 ? `${s.right_idle_reset}s` : "off"],
-  ]) { const span = el("span", "", `${k}: `); span.append(el("b", "", v)); set.append(span); }
+  ]) { const span = el("span", "", `${k}: `); span.append(el("b", cls || "", v)); set.append(span); }
+  renderNotices(s);
+}
+
+function renderNotices(s) {
+  const z = s.zwift, out = [];
+  const cmd = (text) => el("code", "", text);
+  if (z.state === "expired") {
+    const n = el("div", "notice bad");
+    n.append(el("b", "", "Zwift sign-in expired or revoked. "),
+      "The left puck is kept working by restarting it. Sign in again with ",
+      cmd("docker compose run --rm clickbridge python -m clickbridge.zwift_login"),
+      " (or ", cmd("python -m clickbridge.zwift_login"), "), then restart the bridge.");
+    out.push(n);
+  } else if (z.last_error && (!z.last_unlock || z.last_error.time > z.last_unlock)) {
+    const n = el("div", "notice warn");
+    n.append(el("b", "", `Last Zwift unlock failed ${ago(z.last_error.time)}: `), z.last_error.message,
+      ". The left puck is kept working by restarting it; the next connect tries again.");
+    out.push(n);
+  }
+  $("notices").replaceChildren(...out);
 }
 
 // Log
