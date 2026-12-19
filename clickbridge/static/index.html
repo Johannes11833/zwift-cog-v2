@@ -4,23 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>clickbridge</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   :root {
     --bg: #f5f6f8; --card: #fff; --text: #1c1f24; --muted: #6b7280; --line: #e3e6ea;
-    --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --info: #2563eb; --idle: #9ca3af;
-    --chip: #eef0f3; --chip-on: #2563eb; --log-bg: #fbfbfc;
+    --ok: #16a34a; --warn: #d97706; --bad: #dc2626; --info: #15803d; --idle: #9ca3af;
+    --chip: #eef0f3; --chip-on: #0f2a1d; --chip-on-text: #a3e635; --log-bg: #fbfbfc;
     color-scheme: light dark;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #111316; --card: #1a1d21; --text: #e6e8eb; --muted: #9aa1ab; --line: #2a2e34;
-      --chip: #252930; --log-bg: #14161a; --info: #60a5fa; --chip-on: #3b82f6;
+      --chip: #252930; --log-bg: #14161a; --info: #a3e635; --chip-on: #a3e635; --chip-on-text: #0f2a1d;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
   main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 32px; display: grid; gap: 16px; }
-  header { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  header img { width: 32px; height: 32px; }
   header h1 { font-size: 20px; margin: 0; }
   header .meta { color: var(--muted); font-size: 13px; }
   header .live { margin-left: auto; font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
@@ -38,7 +41,7 @@
   .bar i { display: block; height: 100%; background: var(--ok); }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
   .chip { min-width: 34px; padding: 4px 8px; border-radius: 8px; background: var(--chip); text-align: center; font-weight: 600; transition: background .08s, color .08s; }
-  .chip.on { background: var(--chip-on); color: #fff; }
+  .chip.on { background: var(--chip-on); color: var(--chip-on-text); }
   .disabled .chips, .disabled .rows { opacity: .45; }
   .settings { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .settings b { color: var(--text); font-weight: 500; }
@@ -61,6 +64,7 @@
 <body>
 <main>
   <header>
+    <img src="logo.svg" alt="">
     <h1>clickbridge</h1>
     <span class="meta" id="meta"></span>
     <span class="live"><span class="dot" id="live-dot"></span><span id="live">connecting…</span></span>

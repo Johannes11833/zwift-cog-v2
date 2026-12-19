@@ -50,6 +50,8 @@ class WebServerTest(unittest.TestCase):
             self.assertIn(b"<title>clickbridge</title>", page)
             api = await http_get(port, "/api/status")
             self.assertEqual(json.loads(api.split(b"\r\n\r\n", 1)[1]), {"ok": 1})
+            for path, ctype in (("/logo.svg", b"image/svg+xml"), ("/apple-touch-icon.png", b"image/png")):
+                self.assertIn(b"Content-Type: " + ctype, await http_get(port, path))
             self.assertIn(b"404", (await http_get(port, "/nope")).split(b"\r\n")[0])
 
         self.run_server(scenario)
