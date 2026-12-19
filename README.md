@@ -1,3 +1,5 @@
+<p align="center"><img src="clickbridge/static/logo.svg" alt="" width="96"></p>
+
 # clickbridge — Zwift Click v2 → MyWhoosh
 
 [![Release](https://img.shields.io/github/v/release/Johannes11833/zwift-cog-v2?sort=semver)](https://github.com/Johannes11833/zwift-cog-v2/releases)

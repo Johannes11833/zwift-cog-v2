@@ -21,6 +21,12 @@ log = logging.getLogger("web")
 LOG_HISTORY = 500
 STATUS_INTERVAL = 0.5  # how often the status is checked for changes
 SSE_PING = 15.0
+# path -> (file in static/, content type)
+STATIC = {
+    "/": ("index.html", "text/html; charset=utf-8"),
+    "/logo.svg": ("logo.svg", "image/svg+xml"),
+    "/apple-touch-icon.png": ("apple-touch-icon.png", "image/png"),
+}
 
 
 class LogBuffer(logging.Handler):
@@ -97,9 +103,9 @@ class WebServer:
             path = path.split("?", 1)[0]
             if method != "GET":
                 await self._respond(writer, 405, "text/plain", b"method not allowed")
-            elif path == "/":
-                page = resources.files(__package__).joinpath("static/index.html").read_bytes()
-                await self._respond(writer, 200, "text/html; charset=utf-8", page)
+            elif path in STATIC:
+                name, ctype = STATIC[path]
+                await self._respond(writer, 200, ctype, resources.files(__package__).joinpath("static", name).read_bytes())
             elif path == "/api/status":
                 await self._respond(writer, 200, "application/json", json.dumps(self.status()).encode())
             elif path == "/events":
