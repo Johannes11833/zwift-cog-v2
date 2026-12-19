@@ -131,3 +131,28 @@ class SnapshotTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StatusExtrasTest(unittest.TestCase):
+    def test_zwift_state(self):
+        from clickbridge.__main__ import zwift_state
+
+        self.assertEqual(zwift_state(None), "not_used")
+        self.assertEqual(zwift_state(SimpleNamespace(rejected=True, ready=False)), "expired")
+        self.assertEqual(zwift_state(SimpleNamespace(rejected=False, ready=True)), "signed_in")
+        self.assertEqual(zwift_state(SimpleNamespace(rejected=False, ready=False)), "not_signed_in")
+
+    def test_status_snapshot_includes_mapping_and_zwift(self):
+        from clickbridge.__main__ import status_snapshot
+        from clickbridge.mapping import build_map
+
+        async def main():
+            manager = ble.ClickManager(lambda *a: None, {zp.Side.LEFT, zp.Side.RIGHT})
+            server = SimpleNamespace(snapshot=lambda: {"apps": []})
+            snap = status_snapshot("1.0.0", 0.0, server, manager, None, build_map("z=40:03"))
+            self.assertEqual(snap["mapping"]["plus"], [{"id": 1, "value": 1, "name": "Shift Up"}])
+            self.assertEqual(snap["mapping"]["z"], [{"id": 0x40, "value": 3, "name": "Camera View"}])
+            self.assertEqual(snap["zwift"], {"last_unlock": None, "last_error": None, "state": "not_used"})
+            json.dumps(snap)
+
+        asyncio.run(main())

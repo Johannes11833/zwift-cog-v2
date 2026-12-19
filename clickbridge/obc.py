@@ -78,6 +78,7 @@ class ObcServer:
         self.app_timeout = app_timeout
         self._clients: dict[asyncio.StreamWriter, str] = {}
         self._app_names: dict[str, str] = {}  # peer -> "MyWhoosh 5.7.0" once identified
+        self._app_buttons: dict[str, list[int]] = {}  # peer -> button ids it supports (absent: all)
         # Set while at least one app (MyWhoosh, test client, ...) is connected.
         self.app_connected = asyncio.Event()
         self._server: asyncio.Server | None = None
@@ -132,7 +133,8 @@ class ObcServer:
         return {
             "name": self.name,
             "address": f"{self.advertise_ip}:{self.port}",
-            "apps": [{"peer": p, "name": self._app_names.get(p)} for p in self._clients.values()],
+            "apps": [{"peer": p, "name": self._app_names.get(p), "buttons": self._app_buttons.get(p)}
+                     for p in self._clients.values()],
         }
 
     def send_buttons(self, states: list[tuple[int, int]]) -> None:
@@ -176,6 +178,7 @@ class ObcServer:
         finally:
             self._clients.pop(writer, None)
             self._app_names.pop(peer, None)
+            self._app_buttons.pop(peer, None)
             if not self._clients:
                 self.app_connected.clear()
             writer.close()
@@ -207,6 +210,8 @@ class ObcServer:
                 buttons = await reader.readexactly((await reader.readexactly(1))[0])
                 supported = ", ".join(button_name(b) for b in buttons) or "all"
                 self._app_names[peer] = f"{app_id} {app_ver}".strip()
+                if buttons:
+                    self._app_buttons[peer] = list(buttons)
                 log.info("app %s identified as '%s' %s; supported buttons: %s", peer, app_id, app_ver, supported)
             elif msg_type == MSG_HAPTIC:
                 pattern, duration, intensity = await reader.readexactly(3)
