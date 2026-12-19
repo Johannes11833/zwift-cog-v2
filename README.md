@@ -92,8 +92,7 @@ It shows live:
 Served over HTTPS, e.g. behind a reverse proxy like Nginx Proxy Manager with a
 certificate, the page can be installed as an app on Android, iOS or desktop
 (browser menu → *Install app* / *Add to Home Screen*). It then opens in its own
-window with the clickbridge icon. Over plain HTTP, browsers only offer a
-bookmark.
+window. Over plain HTTP, browsers only offer a bookmark.
 
 It is read-only and has no login: anyone on your network can see it, including
 puck addresses and IPs in the log. Set `WEB_HOST=127.0.0.1` to keep it on the
