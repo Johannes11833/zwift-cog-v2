@@ -102,6 +102,7 @@ async def main(logs: LogBuffer | None = None) -> None:
             logs=logs,
             host=os.environ.get("WEB_HOST", "0.0.0.0"),
             port=web_port,
+            lan_ip=server.advertise_ip,
         )
         try:
             await web.start()

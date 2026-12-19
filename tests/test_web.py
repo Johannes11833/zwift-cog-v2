@@ -67,7 +67,8 @@ class WebServerTest(unittest.TestCase):
                 lines = dict(line.split(": ", 1) for line in block.strip().split("\n") if not line.startswith(":"))
                 return lines["event"], json.loads(lines["data"])
 
-            await reader.readuntil(b"\r\n\r\n")
+            headers = await reader.readuntil(b"\r\n\r\n")
+            self.assertIn(b"X-Accel-Buffering: no", headers)
             self.assertEqual(await event(), ("status", {"n": 0}))
             name, entry = await event()
             self.assertEqual((name, entry["message"], entry["level"]), ("log", "before 1", "INFO"))

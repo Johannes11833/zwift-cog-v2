@@ -69,17 +69,20 @@ class LogBuffer(logging.Handler):
 
 
 class WebServer:
-    def __init__(self, status: Callable[[], dict], logs: LogBuffer, host: str = "0.0.0.0", port: int = 8080):
+    def __init__(self, status: Callable[[], dict], logs: LogBuffer, host: str = "0.0.0.0", port: int = 8080,
+                 lan_ip: str | None = None):
         self.status = status
         self.logs = logs
         self.host = host
         self.port = port
+        self.lan_ip = lan_ip  # shown in the log instead of a wildcard address
         self._server: asyncio.Server | None = None
         self._streams: set[asyncio.Task] = set()
 
     async def start(self) -> None:
         self._server = await asyncio.start_server(self._handle, host=self.host, port=self.port)
-        log.info("status page on http://%s:%d", self.host, self.port)
+        shown = self.lan_ip if self.host in ("0.0.0.0", "::", "") and self.lan_ip else self.host
+        log.info("status page on http://%s:%d", shown, self.port)
 
     async def stop(self) -> None:
         if self._server:
@@ -125,8 +128,9 @@ class WebServer:
         await writer.drain()
 
     async def _stream(self, writer: asyncio.StreamWriter) -> None:
+        # X-Accel-Buffering: nginx (e.g. Nginx Proxy Manager) would otherwise buffer the stream.
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
-                     b"Cache-Control: no-store\r\nConnection: close\r\n\r\n")
+                     b"Cache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n")
         history, queue = self.logs.subscribe()
         try:
             last_status = json.dumps(self.status())
