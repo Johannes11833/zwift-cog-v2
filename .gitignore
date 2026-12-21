@@ -5,3 +5,5 @@ __pycache__/
 # Zwift sign-in session: a credential
 zwift-token.json
 data/
+# Local settings and secrets (NOTIFY_URLS, ...)
+.env

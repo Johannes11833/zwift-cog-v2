@@ -9,6 +9,7 @@
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
         "LOG_LEVEL": "INFO",
@@ -26,6 +27,7 @@
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
         "LOG_LEVEL": "INFO",
@@ -40,6 +42,7 @@
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
         "LOG_LEVEL": "DEBUG",
@@ -54,6 +57,7 @@
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
         "RIGHT_SIDE_ONLY": "true"
@@ -67,6 +71,7 @@
       "cwd": "${workspaceFolder}",
       "python": "${workspaceFolder}/.venv/bin/python",
       "console": "integratedTerminal",
+      "envFile": "${workspaceFolder}/.env",
       "preLaunchTask": "docker: stop clickbridge",
       "env": {
         "RIGHT_SIDE_ONLY": "true",

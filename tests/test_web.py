@@ -152,7 +152,8 @@ class StatusExtrasTest(unittest.TestCase):
             snap = status_snapshot("1.0.0", 0.0, server, manager, None, build_map("z=40:03"))
             self.assertEqual(snap["mapping"]["plus"], [{"id": 1, "value": 1, "name": "Shift Up"}])
             self.assertEqual(snap["mapping"]["z"], [{"id": 0x40, "value": 3, "name": "Camera View"}])
-            self.assertEqual(snap["zwift"], {"last_unlock": None, "last_error": None, "state": "not_used"})
+            self.assertEqual(snap["zwift"], {"last_unlock": None, "last_error": None, "failures": 0, "state": "not_used"})
+            self.assertEqual(snap["notify"], [])
             json.dumps(snap)
 
         asyncio.run(main())
