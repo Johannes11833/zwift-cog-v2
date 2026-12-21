@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.4.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.3.0...v1.4.0) (2026-12-21)
+
+
+### Features
+
+* link to the repository in the status page footer ([#21](https://github.com/Johannes11833/zwift-cog-v2/issues/21)) ([5ca81ce](https://github.com/Johannes11833/zwift-cog-v2/commit/5ca81ce7826302d3c6686db821c2a7faafbea619))
+* send notifications for low puck batteries and Zwift sign-in problems ([#24](https://github.com/Johannes11833/zwift-cog-v2/issues/24)) ([f743291](https://github.com/Johannes11833/zwift-cog-v2/commit/f7432918c60635373a541862647f42a0b7a130d4))
+
 ## [1.3.0](https://github.com/Johannes11833/zwift-cog-v2/compare/v1.2.0...v1.3.0) (2026-12-19)
 
 
