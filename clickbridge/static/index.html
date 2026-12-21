@@ -62,6 +62,9 @@
   .disabled .chips, .disabled .rows { opacity: .45; }
   .settings { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 16px; }
   .settings b { color: var(--text); font-weight: 500; }
+  footer { text-align: center; font-size: 13px; color: var(--muted); }
+  footer a { color: inherit; }
+  footer a:hover { color: var(--text); }
   .log { background: var(--card); border: 1px solid var(--line); border-radius: 12px; display: grid; grid-template-rows: auto 1fr; min-height: 0; }
   .log .bar-top { display: flex; gap: 12px; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
   .log .bar-top h2 { margin: 0 auto 0 0; font-size: 15px; }
@@ -110,6 +113,10 @@
     </div>
     <div id="log" class="mono"></div>
   </section>
+
+  <footer>
+    <a href="https://github.com/Johannes11833/zwift-cog-v2" target="_blank" rel="noopener">clickbridge on GitHub</a>
+  </footer>
 </main>
 
 <script>
