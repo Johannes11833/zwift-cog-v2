@@ -119,26 +119,73 @@ host, or `WEB_PORT=0` to turn it off.
 
 ## Configuration (environment, see docker-compose.yml)
 
-| Variable          | Default            | Meaning |
-|-------------------|--------------------|---------|
-| `LOG_LEVEL`       | `INFO`             | `DEBUG` logs every raw BLE frame |
-| `CONNECT_MODE`    | `app`              | `app`: connect pucks only while MyWhoosh is connected; `always`: keep them connected (debugging) |
-| `APP_DISCONNECT_GRACE` | `30`          | seconds to keep the pucks after the app disconnects |
-| `APP_TIMEOUT`     | `30`               | drop an app that sent keep-alives (MyWhoosh) after this many silent seconds |
-| `CLICK_SIDES`     | `left,right`       | which pucks to connect |
-| `RIGHT_SIDE_ONLY` | `false`            | connect only the right puck; **B** shifts down |
-| `LEFT_PUCK_RESET` | `true`             | reboot the left puck whenever Zwift's lock kicks in (see below) |
-| `ZWIFT_TOKEN_FILE` | `zwift-token.json` (Docker: `/data/…`) | Zwift sign-in that unlocks the left puck instead (see below) |
-| `RIGHT_IDLE_RESET` | `50`             | right puck alone: restart it after this many idle seconds, before it sleeps (`0`: off) |
-| `OBC_NAME`        | `Zwift Click v2`   | name shown in MyWhoosh |
-| `OBC_PORT`        | `36867`            | TCP port |
-| `WEB_PORT`        | `8080`             | port of the status page (`0`: off) |
-| `WEB_HOST`        | `0.0.0.0`          | address the status page listens on (`127.0.0.1`: this machine only) |
-| `ADVERTISE_IP`    | default-route IP   | LAN address announced over mDNS |
-| `BUTTON_MAP`      | see `mapping.py`   | e.g. `plus=01;minus=02;z=40:03` (hex OpenBikeControl ids, optional `:value` sent on press, default 01) |
+| Variable               | Default                                | Meaning                                                                                          |
+| ---------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `LOG_LEVEL`            | `INFO`                                 | `DEBUG` logs every raw BLE frame                                                                 |
+| `CONNECT_MODE`         | `app`                                  | `app`: connect pucks only while MyWhoosh is connected; `always`: keep them connected (debugging) |
+| `APP_DISCONNECT_GRACE` | `30`                                   | seconds to keep the pucks after the app disconnects                                              |
+| `APP_TIMEOUT`          | `30`                                   | drop an app that sent keep-alives (MyWhoosh) after this many silent seconds                      |
+| `CLICK_SIDES`          | `left,right`                           | which pucks to connect                                                                           |
+| `RIGHT_SIDE_ONLY`      | `false`                                | connect only the right puck; **B** shifts down                                                   |
+| `LEFT_PUCK_RESET`      | `true`                                 | reboot the left puck whenever Zwift's lock kicks in (see below)                                  |
+| `ZWIFT_TOKEN_FILE`     | `zwift-token.json` (Docker: `/data/…`) | Zwift sign-in that unlocks the left puck instead (see below)                                     |
+| `RIGHT_IDLE_RESET`     | `50`                                   | right puck alone: restart it after this many idle seconds, before it sleeps (`0`: off)           |
+| `OBC_NAME`             | `Zwift Click v2`                       | name shown in MyWhoosh                                                                           |
+| `OBC_PORT`             | `36867`                                | TCP port                                                                                         |
+| `WEB_PORT`             | `8080`                                 | port of the status page (`0`: off)                                                               |
+| `WEB_HOST`             | `0.0.0.0`                              | address the status page listens on (`127.0.0.1`: this machine only)                              |
+| `ADVERTISE_IP`         | default-route IP                       | LAN address announced over mDNS                                                                  |
+| `BUTTON_MAP`           | see below                              | change what the buttons do, e.g. `z=40:03;y=37` ([Button mapping](#button-mapping))              |
 
-Default mapping: `+` Shift Up, `−` Shift Down, ↑/↓ Up/Down, ←/→ Steer
-Left/Right, A Select, B Back, Y Menu, Z Camera View.
+## Button mapping
+
+Each button sends one or more OpenBikeControl actions to the app. The defaults:
+
+| Puck  | Button (`BUTTON_MAP` name) | Default action                                      |
+| ----- | -------------------------- | --------------------------------------------------- |
+| right | `+` (`plus`)               | `01` Shift Up                                       |
+| right | A (`a`)                    | `14` Select                                         |
+| right | B (`b`)                    | `15` Back (`RIGHT_SIDE_ONLY=true`: `02` Shift Down) |
+| right | Y (`y`)                    | `16` Menu                                           |
+| right | Z (`z`)                    | `40` Camera View                                    |
+| left  | `−` (`minus`)              | `02` Shift Down                                     |
+| left  | ↑ (`nav_up`)               | `10` Up                                             |
+| left  | ↓ (`nav_down`)             | `11` Down                                           |
+| left  | ← (`nav_left`)             | `18` Steer Left                                     |
+| left  | → (`nav_right`)            | `19` Steer Right                                    |
+
+`BUTTON_MAP` overrides single buttons, separated by `;`. The format is
+`button=id[:value][,id[:value]…]`, all hex:
+
+- `z=40:03`: Z sends Camera View with value `03` (an app-specific camera)
+- `y=37`: Y sends U-Turn
+- `a=14,33`: A sends Select and Pause
+- `b=`: B does nothing
+
+The value is sent on press and defaults to `01`; the release always sends `00`.
+
+All actions defined by OpenBikeControl
+([PROTOCOL.md](https://github.com/OpenBikeControl/openbikecontrol-protocol)):
+
+| ID   | Action      | ID        | Action              |
+| ---- | ----------- | --------- | ------------------- |
+| `01` | Shift Up    | `20`      | Emote               |
+| `02` | Shift Down  | `21`      | Push to Talk        |
+| `03` | Gear Set    | `24`      | Screenshot          |
+| `10` | Up          | `30`      | Increase Difficulty |
+| `11` | Down        | `31`      | Decrease Difficulty |
+| `12` | Left        | `32`      | Skip Interval       |
+| `13` | Right       | `33`      | Pause               |
+| `14` | Select      | `34`      | Resume              |
+| `15` | Back        | `35`      | Lap                 |
+| `16` | Menu        | `37`      | U-Turn              |
+| `17` | Home        | `40`      | Camera View         |
+| `18` | Steer Left  | `44`      | HUD Toggle          |
+| `19` | Steer Right | `45`      | Map Toggle          |
+| `1A` | Brake       | `50`–`52` | Power-up 1–3        |
+
+Which actions do something depends on the app. On connect, MyWhoosh lists the
+actions it supports (see the log, and dimmed buttons on the status page).
 
 ## The left puck's lock
 
