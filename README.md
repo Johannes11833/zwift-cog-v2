@@ -178,11 +178,6 @@ docker compose run --rm clickbridge python -m clickbridge.notify_test   # Docker
 set -a; . ./.env; set +a; python -m clickbridge.notify_test             # local
 ```
 
-**Telegram:** message [@BotFather](https://t.me/BotFather), send `/newbot` and
-follow the steps to get the bot token. Then send your new bot any message and open
-`https://api.telegram.org/bot<token>/getUpdates`: the number after `"chat":{"id":`
-is your chat id.
-
 ## Button mapping
 
 Each button sends one or more OpenBikeControl actions to the app. The defaults:
