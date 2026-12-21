@@ -231,6 +231,7 @@ function render(s) {
     ...(zText ? [["Zwift unlock", zText, z.state === "expired" ? "bad" : ""]] : []),
     ["Left puck restart", s.left_reset ? "on" : "off"],
     ["Right idle restart", s.right_idle_reset > 0 ? `${s.right_idle_reset}s` : "off"],
+    ["Notifications", s.notify?.length ? s.notify.join(", ") : "off"],
   ]) { const span = el("span", "", `${k}: `); span.append(el("b", cls || "", v)); set.append(span); }
   renderNotices(s);
 }

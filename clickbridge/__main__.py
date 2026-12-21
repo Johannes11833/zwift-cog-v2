@@ -13,6 +13,7 @@ from . import zwift_protocol as zp
 from .ble import ClickManager
 from .mapping import build_map
 from .obc import BUTTON_NAMES, ObcServer, button_name, default_advertise_ip
+from .notify import EventWatcher, Notifier, targets_from_env
 from .web import LogBuffer, WebServer
 from .zwift_unlock import ZwiftUnlock, token_file_from_env
 
@@ -91,15 +92,28 @@ async def main(logs: LogBuffer | None = None) -> None:
         right_idle_reset=float(os.environ.get("RIGHT_IDLE_RESET", "50")),
     )
     await server.start()
+    started, version = time.time(), read_version()
+
+    # Notifications (NOTIFY_URLS, e.g. in .env): low battery, Zwift sign-in problems.
+    try:
+        notifier = Notifier(targets_from_env())
+    except ValueError as e:
+        raise SystemExit(f"notifications: {e}") from None
+    notify_task: asyncio.Task | None = None
+    if notifier.targets:
+        low_battery = int(os.environ.get("LOW_BATTERY", "20"))
+        log.info("notifications to %s (%s); low battery at %s", ", ".join(notifier.services),
+                 ", ".join(t.masked for t in notifier.targets), f"{low_battery}%" if low_battery else "off")
+        notify_task = asyncio.create_task(EventWatcher(low_battery=low_battery).run(
+            lambda: status_snapshot(version, started, server, manager, signin, mapping, notifier), notifier))
 
     # Status page (live puck/app status and log); WEB_PORT=0 turns it off.
     web: WebServer | None = None
     web_port = int(os.environ.get("WEB_PORT", "8080"))
     if logs is not None and web_port:
         logs.bind(asyncio.get_running_loop())
-        started, version = time.time(), read_version()
         web = WebServer(
-            status=lambda: status_snapshot(version, started, server, manager, signin, mapping),
+            status=lambda: status_snapshot(version, started, server, manager, signin, mapping, notifier),
             logs=logs,
             host=os.environ.get("WEB_HOST", "0.0.0.0"),
             port=web_port,
@@ -120,6 +134,8 @@ async def main(logs: LogBuffer | None = None) -> None:
     await stop.wait()
     log.info("shutting down")
     run_task.cancel()
+    if notify_task:
+        notify_task.cancel()
     await manager.close()
     await server.stop()
     if web:
@@ -134,8 +150,9 @@ def zwift_state(signin: ZwiftUnlock | None) -> str:
     return "signed_in" if signin.ready else "not_signed_in"
 
 
-def status_snapshot(version, started, server, manager, signin, mapping) -> dict:  # noqa: ANN001
+def status_snapshot(version, started, server, manager, signin, mapping, notifier=None) -> dict:  # noqa: ANN001
     snap = {"version": version, "started": started, "bridge": server.snapshot(), **manager.snapshot()}
+    snap["notify"] = notifier.services if notifier else []
     snap["zwift"]["state"] = zwift_state(signin)
     snap["mapping"] = {
         button: [{"id": i, "value": v, "name": BUTTON_NAMES.get(i, f"0x{i:02X}")} for i, v in actions]

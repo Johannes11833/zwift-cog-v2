@@ -135,7 +135,48 @@ host, or `WEB_PORT=0` to turn it off.
 | `WEB_PORT`             | `8080`                                 | port of the status page (`0`: off)                                                               |
 | `WEB_HOST`             | `0.0.0.0`                              | address the status page listens on (`127.0.0.1`: this machine only)                              |
 | `ADVERTISE_IP`         | default-route IP                       | LAN address announced over mDNS                                                                  |
+| `NOTIFY_URLS`          | –                                      | where to send notifications, space separated, best set in `.env` ([Notifications](#notifications)) |
+| `LOW_BATTERY`          | `20`                                   | battery % at which a puck is reported low (`0`: off)                                             |
 | `BUTTON_MAP`           | see below                              | change what the buttons do, e.g. `z=40:03;y=37` ([Button mapping](#button-mapping))              |
+
+## Notifications
+
+The bridge can tell you when something needs your attention:
+
+- **low battery:** a puck at or below `LOW_BATTERY` % (default 20). Once per puck,
+  and again only after its coin cell was replaced.
+- **Zwift sign-in expired**, or the left puck's **unlock failing** 3 times in a row
+  (e.g. no internet). Once, and again only after it worked in between.
+
+Targets are URLs in the same format as [Apprise](https://github.com/caronc/apprise),
+for these services (no extra dependencies):
+
+| Service    | URL                                                                     |
+| ---------- | ----------------------------------------------------------------------- |
+| Telegram   | `tgram://<bot_token>/<chat_id>[/<chat_id>…]`                            |
+| ntfy       | `ntfy://<topic>` (ntfy.sh) or `ntfys://<host>/<topic>`; for protected topics `ntfys://<token>@<host>/<topic>` or `ntfys://<user>:<password>@<host>/<topic>` |
+| Gotify     | `gotifys://<host>[/<path>]/<app_token>`                                  |
+| Discord    | `discord://<webhook_id>/<webhook_token>`                                |
+| Pushover   | `pover://<user_key>@<app_token>`                                         |
+| Webhook    | `jsons://[<user>:<password>@]<host>/<path>`: POSTs `{"title", "message", "type"}`, e.g. to a Home Assistant webhook |
+
+`ntfy://`, `gotify://` and `json://` use plain HTTP, the `…s://` variants HTTPS.
+The URLs contain secrets, so put them in a `.env` file next to `docker-compose.yml`
+(git-ignored; see `.env.example`), not in `docker-compose.yml` itself:
+
+```bash
+echo 'NOTIFY_URLS=tgram://123456789:AAbbCC…/987654321' >> .env   # several: space separated
+chmod 600 .env
+```
+
+Docker Compose passes it to the container, and the VS Code launch configurations
+load it too. The log and the status page only ever show the start of each URL.
+To check the setup:
+
+```bash
+docker compose run --rm clickbridge python -m clickbridge.notify_test   # Docker
+set -a; . ./.env; set +a; python -m clickbridge.notify_test             # local
+```
 
 ## Button mapping
 
@@ -245,6 +286,7 @@ left puck is connected, the right one stays awake on its own.
 - `clickbridge/ble.py`: scanning, connecting and reconnecting via bleak/BlueZ
 - `clickbridge/obc.py`: OpenBikeControl TCP server and mDNS advertisement
 - `clickbridge/mapping.py`: button → action mapping
+- `clickbridge/notify.py`, `notify_test.py`: notifications (Apprise-style URLs) and the events that trigger them
 - `clickbridge/web.py`, `static/index.html`: status page (HTTP + Server-Sent Events, no dependencies)
 - `clickbridge/zwift_unlock.py`, `zwift_login.py`: Zwift sign-in and the left puck's unlock
 - `tests/`: run with `python -m unittest discover tests`

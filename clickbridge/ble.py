@@ -283,6 +283,7 @@ class ClickManager:
         self._solves: dict[zp.Side, asyncio.Task] = {}
         self.last_unlock_at: float | None = None  # unix time of the last successful unlock
         self.last_unlock_error: dict | None = None  # {"time": unix time, "message": ...}
+        self.unlock_failures = 0  # in a row; reset by a successful unlock
         # A right puck without its left partner falls asleep ~65 s after its last
         # button; restart it after this many idle seconds instead (0: off). With
         # the left puck connected it stays awake, so that case is left alone.
@@ -471,11 +472,13 @@ class ClickManager:
             reply = await asyncio.wait_for(self.unlock.solve(payload), timeout=10)
         except SignInRejected as e:
             self.last_unlock_error = {"time": time.time(), "message": str(e)}
+            self.unlock_failures += 1
             log.warning("%s: %s; run `python -m clickbridge.zwift_login` again "
                         "(falling back to restarting the puck)", puck.label, e)
             return
         except (UnlockError, asyncio.TimeoutError) as e:
             self.last_unlock_error = {"time": time.time(), "message": str(e) or "timeout"}
+            self.unlock_failures += 1
             log.warning("%s: Zwift unlock failed: %s (falling back to restarting the puck)",
                         puck.label, e or "timeout")
             return
@@ -488,6 +491,7 @@ class ClickManager:
             return
         puck.unlocked_via_zwift = True
         self.last_unlock_at = time.time()
+        self.unlock_failures = 0
         log.info("%s: unlocked via Zwift", puck.label)
 
     def snapshot(self) -> dict:
@@ -521,7 +525,8 @@ class ClickManager:
         return {
             "connect_mode": "always" if self.gate is None else "app",
             "zwift_unlock": self.unlock is not None and self.unlock.ready,
-            "zwift": {"last_unlock": self.last_unlock_at, "last_error": self.last_unlock_error},
+            "zwift": {"last_unlock": self.last_unlock_at, "last_error": self.last_unlock_error,
+                      "failures": self.unlock_failures},
             "left_reset": self.left_reset,
             "right_idle_reset": self.right_idle_reset,
             "pucks": pucks,
